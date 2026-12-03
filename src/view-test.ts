@@ -21,6 +21,7 @@ const SAMPLES = [
 ];
 
 const EXAMPLE_LIST: { id: keyof typeof EXAMPLES; label: string; saved: boolean }[] = [
+  { id: "demo", label: "BTC daily, 50-day average crossover (saved sample)", saved: true },
   { id: "btc1d", label: "BTC daily, trend plus momentum (saved sample)", saved: true },
   { id: "eth4h", label: "ETH 4-hour, oversold bounce (saved sample)", saved: true },
   { id: "btc1h", label: "BTC hourly, 24-hour breakout (saved sample)", saved: true },
@@ -187,6 +188,7 @@ export function renderTest(app: HTMLElement) {
   });
   $("try").addEventListener("click", () => {
     loadExample("demo", true);
+    $<HTMLSelectElement>("example").value = "demo";
     void run();
   });
 
