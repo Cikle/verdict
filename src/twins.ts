@@ -56,7 +56,7 @@ export interface Verdict {
   verdict: VerdictLabel;
   real: BacktestResult;
   twins: number[]; // sorted ascending
-  percentile: number; // share of twins the real rule beats, 0..1 (ties count half)
+  percentile: number; // share of twins the real rule strictly beats, 0..1
   median: number;
   seed: number;
 }
@@ -68,7 +68,7 @@ export function runVerdict(rule: Rule, k: Candle[], hash: string, nTwins = N_TWI
   const holds = real.trades.map((t) => t.exitIdx - t.entryIdx);
   const twins = Array.from({ length: nTwins }, () => twinReturn(k, holds, rule.fee_bps, rng)).sort((a, b) => a - b);
   let beaten = 0;
-  for (const t of twins) beaten += t < real.totalReturn ? 1 : t === real.totalReturn ? 0.5 : 0;
+  for (const t of twins) if (t < real.totalReturn) beaten++; // a tie is not a win
   const percentile = beaten / nTwins;
   const median = twins[Math.floor(nTwins / 2)] ?? 0;
   const verdict: VerdictLabel =

@@ -92,6 +92,14 @@ describe("runVerdict", () => {
     expect(v.verdict).toBe("NOT ENOUGH TRADES");
   });
 
+  it("a twin that ties the real return is not beaten", async () => {
+    // Never trades: real return 0 and every twin returns exactly 0. Ties must not count as wins.
+    const never: Rule = { ...base, entry: [{ type: "pct_change", n: 1, op: ">", value: 1000 }] };
+    const v = runVerdict(never, sliceWindow(daily, never.window), await ruleHash(never), 100);
+    expect(v.twins.every((t) => t === v.real.totalReturn)).toBe(true);
+    expect(v.percentile).toBe(0);
+  });
+
   it("an oracle that always sits in the best days passes, one in the worst days fails", () => {
     // Build candles where odd bars rise 5% and even bars fall 5%, then trade only the rising ones.
     const k: Candle[] = [];
