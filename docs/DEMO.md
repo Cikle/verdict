@@ -31,8 +31,8 @@ Open the site on "Test a rule". Say: "Anyone can show you a backtest that looks 
 ## 2. Write a rule (40 s)
 
 1. Under "Candles", pick "Saved samples" (or leave "Live from Binance" if the network is good).
-2. Set Asset BTCUSDT, Candle size 1d, From 2022-01-01, To 2025-01-01.
-3. Under "Buy when all of these are true", set the price-vs-average block to above, 50. Under "Sell when any of these is true", set it to below, 50.
+2. Set Asset BTCUSDT, Candle size 1d, From 2022-01-01 (change it from the 2023 default), "To (not included)" 2025-01-01.
+3. The "Price vs moving average" blocks already default to the right values: under "Buy when all of these are true", "Close is" above with "Average length (bars)" 50; under "Sell when any of these is true", below with 50.
 4. Point at the Rule JSON box: "The builder writes this JSON. It is the rule, exactly. Paste your own and the builder follows." (Or paste rule A in directly.)
 5. Say: "Long only, fees on both sides, signals read at the close and filled at the next open, so the rule never sees the bar it trades on."
 
@@ -46,7 +46,7 @@ Open the site on "Test a rule". Say: "Anyone can show you a backtest that looks 
 
 ## 4. Verify box and registry (40 s)
 
-1. Click the rule hash link under the verdict, or open "Registry" and then "Example: BTC trend with momentum" (hash starts `7c5f2ae7`).
+1. Open "Registry" and then "Example: BTC trend with momentum" (hash starts `7c5f2ae7`).
 2. Say: "Every rule is frozen by its hash before it is tested, so nobody can quietly swap the rule afterwards."
 3. In the Verify box on that page, paste the rule JSON shown on the page and click Verify. It confirms the rule matches the hash. Then change one number and click Verify again: it says "No match" and shows the different hash.
 4. Say: "Spacing and key order don't matter. Any real change does."
