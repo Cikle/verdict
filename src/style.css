@@ -6,7 +6,7 @@
   --line-2: #ffffff26;
   --ink: #e9eaec;
   --muted: #9095a0;
-  --faint: #626771;
+  --faint: #80858f; /* 5.3:1 on --bg, 5.0:1 on --panel */
   --accent: #c6f23f;
   --accent-ink: #0b0c0e;
   --bad: #ff8f87;
