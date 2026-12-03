@@ -2,7 +2,7 @@
 
 Verdict tests a trading idea against luck. You write the idea as an exact rule, Verdict freezes it with a hash, runs it over real historical candles, and compares the result with 1,000 random "twins" that trade as often and stay in the market as long. It runs entirely in the browser, with no server and no API keys.
 
-Live: (link added after deploy)
+Live: https://verdict-84k.pages.dev
 
 ## The problem
 
