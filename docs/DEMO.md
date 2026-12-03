@@ -58,7 +58,7 @@ Say: "Next, the hash gets registered on Hedera so the timestamp can't be argued 
 ## Pre-demo checklist
 
 - Browser: a current Chrome or Firefox, zoom 100%, one tab, window wide enough to show the histogram.
-- URL: the live link in README.md (or `npm run dev` and `http://localhost:5173/`). Open `#/registry` once to confirm the three examples load.
+- URL: https://verdict-84k.pages.dev (the live link in README.md) (or `npm run dev` and `http://localhost:5173/`). Open `#/registry` once to confirm the three examples load.
 - Network: check the connection. For live mode, click Run once beforehand and see a verdict appear within a few seconds.
 - Fallback if Binance is down or slow: set "Candles" to "Saved samples (works offline)". The saved BTC 1d sample covers the demo window, and the numbers are the same as above.
 - Keep rule A and rule B in a text file to paste if the builder misbehaves.
