@@ -41,6 +41,11 @@ async function candlesFor(rule: Rule): Promise<Candle[]> {
   return fromFixture((await s.load()).default);
 }
 
+function show(out: HTMLElement) {
+  out.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  out.focus({ preventScroll: true });
+}
+
 async function run() {
   const out = $("out");
   let parsed: unknown;
@@ -48,11 +53,13 @@ async function run() {
     parsed = JSON.parse($<HTMLTextAreaElement>("rule").value);
   } catch (e) {
     out.innerHTML = errorList([`The rule is not valid JSON: ${(e as Error).message}`]);
+    show(out);
     return;
   }
   const v = validateRule(parsed);
   if (!v.ok) {
     out.innerHTML = errorList(v.errors);
+    show(out);
     return;
   }
   const rule = v.rule;
@@ -84,7 +91,7 @@ async function run() {
   } finally {
     btn.disabled = false;
   }
-  out.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  show(out);
 }
 
 /** Put a rule into the builder and JSON box. */
@@ -159,7 +166,7 @@ export function renderTest(app: HTMLElement) {
     <textarea id="rule" rows="16" spellcheck="false"></textarea>
     <button id="run" type="button" class="primary">Run verdict</button>
     </section>
-    <section id="out" aria-live="polite"></section>`;
+    <section id="out" aria-live="polite" tabindex="-1"></section>`;
 
   $<HTMLTextAreaElement>("rule").value = jsonText;
   drawInputs();

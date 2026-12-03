@@ -123,6 +123,7 @@ select:focus-visible, textarea:focus-visible, input:focus-visible { outline-offs
 /* Results */
 #out:not(:empty), #verify-out:not(:empty), #chain-out:not(:empty) { margin-top: 32px; }
 #out { scroll-margin-top: 24px; }
+#out:focus { outline: none; } /* focused only so screen readers land on the result */
 .loading { font: 13px var(--mono); color: var(--muted); padding: 20px 0; }
 .result { display: grid; gap: 32px; }
 .stamp {
