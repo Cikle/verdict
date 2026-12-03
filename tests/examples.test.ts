@@ -20,6 +20,13 @@ describe("page examples", () => {
     });
   }
 
+  it("the one-click demo is rule A from docs/DEMO.md and ends INDISTINGUISHABLE FROM LUCK", async () => {
+    const v = validateRule(EXAMPLES.demo);
+    if (!v.ok) throw new Error(v.errors.join("; "));
+    const r = runVerdict(v.rule, sliceWindow(loadFixture("btcusdt-1d-2022-2024"), v.rule.window), await ruleHash(v.rule));
+    expect(r.verdict).toBe("INDISTINGUISHABLE FROM LUCK");
+  });
+
   it("the live example is valid", () => {
     expect(validateRule(EXAMPLES.live).ok).toBe(true);
   });
