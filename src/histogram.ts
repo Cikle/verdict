@@ -1,9 +1,9 @@
 const W = 640;
-const H = 330;
+const H = 350;
 // Rows and margins fit the phone label size (28 viewBox units, ~16px at 390 px wide).
-const PAD = { l: 8, r: 8, t: 112, b: 44 };
+const PAD = { l: 8, r: 8, t: 132, b: 44 };
 const BINS = 60;
-const ROW = [26, 60, 94]; // label rows: your rule, 95% bar, median
+const ROW = [28, 70, 112]; // label rows: your rule, 95% bar, median
 
 const pct = (x: number) => `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x * 100).toFixed(0)}%`;
 
@@ -35,11 +35,17 @@ export function histogramSvg(twins: number[], real: number): string {
     const mx = x(v);
     const end = mx > W * 0.55;
     const tx = (mx + (end ? -7 : 7)).toFixed(1);
-    return (
-      `<line class="${cls}" x1="${mx.toFixed(1)}" x2="${mx.toFixed(1)}" y1="${ROW[row]! - 12}" y2="${base}" stroke="${stroke}" ${extra}/>` +
-      `<text x="${tx}" y="${ROW[row]}" text-anchor="${end ? "end" : "start"}" fill="${stroke}">${label}</text>`
-    );
+    return [
+      `<line class="${cls}" x1="${mx.toFixed(1)}" x2="${mx.toFixed(1)}" y1="${ROW[row]! - 12}" y2="${base}" stroke="${stroke}" ${extra}/>`,
+      `<text x="${tx}" y="${ROW[row]}" text-anchor="${end ? "end" : "start"}" fill="${stroke}">${label}</text>`,
+    ];
   };
+  // All lines first, then all labels, so a label's background stroke masks lines crossing it.
+  const marks = [
+    mark(median, 2, "median", `median ${pct(median)}`, "#9095a0", 'stroke-width="1"'),
+    mark(bar95, 1, "bar95", `95% bar ${pct(bar95)}`, "#d7dae0", 'stroke-width="1" stroke-dasharray="4 4"'),
+    mark(real, 0, "real", `your rule ${pct(real)}`, "#c6f23f", 'stroke-width="2"'),
+  ];
 
   const ticks = [lo, hi, ...(lo < 0 && hi > 0 && x(0) - PAD.l > 110 && W - PAD.r - x(0) > 110 ? [0] : [])];
   const tickText = ticks
@@ -54,9 +60,8 @@ export function histogramSvg(twins: number[], real: number): string {
     `<g class="bars">${bars}</g>` +
     `<line x1="${PAD.l}" x2="${W - PAD.r}" y1="${base}" y2="${base}" stroke="#ffffff33" stroke-width="1"/>` +
     tickText +
-    mark(median, 2, "median", `median ${pct(median)}`, "#9095a0", 'stroke-width="1"') +
-    mark(bar95, 1, "bar95", `95% bar ${pct(bar95)}`, "#d7dae0", 'stroke-width="1" stroke-dasharray="4 4"') +
-    mark(real, 0, "real", `your rule ${pct(real)}`, "#c6f23f", 'stroke-width="2"') +
+    marks.map((m) => m[0]).join("") +
+    marks.map((m) => m[1]).join("") +
     `</svg><figcaption>Total return of ${n.toLocaleString("en-US")} random twins with the same number of trades and holding lengths. To pass, your rule has to land right of the 95% bar.</figcaption></figure>`
   );
 }
