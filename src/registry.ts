@@ -43,6 +43,14 @@ export async function loadRegistry(fetchFn: typeof fetch = fetch): Promise<Regis
   );
 }
 
+let once: Promise<RegistryEntry[]> | null = null;
+/** One shared load per page visit (started at app start); a failed load is retried next time. */
+export const registryOnce = () =>
+  (once ??= loadRegistry().catch((e) => {
+    once = null;
+    throw e;
+  }));
+
 export type VerifyResult =
   | { state: "match"; hash: string }
   | { state: "no-match"; hash: string }

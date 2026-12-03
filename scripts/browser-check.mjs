@@ -24,7 +24,7 @@ console.log("layout:", JSON.stringify(m), "axis px ~", (parseFloat(m.svgFont) * 
 await page.screenshot({ path: "shot-live.png", fullPage: true });
 
 await page.goto(url + "#/registry");
-await page.waitForSelector("table.list");
+await page.waitForSelector("table.list tbody a");
 console.log("registry rows:", await page.locator("table.list tbody tr").count());
 await page.screenshot({ path: "shot-registry.png", fullPage: true });
 
