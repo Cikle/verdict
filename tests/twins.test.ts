@@ -3,7 +3,7 @@ import { runBacktest } from "../src/backtest";
 import { sliceWindow, type Candle } from "../src/data";
 import { ruleHash } from "../src/hash";
 import type { Rule } from "../src/rule";
-import { mulberry32, runVerdict, seedFromHash, twinReturn } from "../src/twins";
+import { firstEntryBar, mulberry32, runVerdict, seedFromHash, twinReturn } from "../src/twins";
 import { loadFixture } from "./helpers";
 
 const daily = loadFixture("btcusdt-1d-2022-2024");
@@ -54,6 +54,31 @@ describe("twinReturn", () => {
   });
 });
 
+describe("warm-up", () => {
+  it("firstEntryBar waits for the slowest entry block", () => {
+    const r = (entry: Rule["entry"]): Rule => ({ ...base, entry });
+    expect(firstEntryBar(r([{ type: "price_vs_sma", n: 200, side: "above" }]))).toBe(200);
+    expect(firstEntryBar(r([{ type: "rsi", n: 14, op: "<", value: 30 }]))).toBe(15);
+    expect(firstEntryBar(r([{ type: "price_vs_sma", n: 20, side: "above" }, { type: "breakout", n: 50, dir: "high" }]))).toBe(51);
+  });
+
+  it("an SMA-200 rule's twins never enter before bar 200", () => {
+    // Bars before 200 rise 1% a bar (any trade there earns money), later bars are flat (trades earn 0).
+    const k: Candle[] = Array.from({ length: 400 }, (_, i) => {
+      const p = i < 200 ? 1.01 ** i : 1.01 ** 200;
+      return { t: i * 86_400_000, o: p, h: p, l: p, c: p, v: 1 };
+    });
+    const rule: Rule = { ...base, fee_bps: 0, entry: [{ type: "price_vs_sma", n: 200, side: "above" }], exit: [{ type: "hold_bars", n: 1 }] };
+    const first = firstEntryBar(rule);
+    expect(first).toBe(200);
+    const rng = mulberry32(3);
+    for (let i = 0; i < 200; i++) expect(twinReturn(k, [1, 1, 1], 0, rng, first)).toBe(0);
+    // control: without the warm-up start, some twins trade the rising part
+    const rng2 = mulberry32(3);
+    expect(Array.from({ length: 200 }, () => twinReturn(k, [1, 1, 1], 0, rng2)).some((x) => x > 0)).toBe(true);
+  });
+});
+
 describe("runVerdict", () => {
   it("is deterministic: same rule, same numbers", async () => {
     const hash = await ruleHash(coinflip);
@@ -90,6 +115,14 @@ describe("runVerdict", () => {
     const v = runVerdict(rare, sliceWindow(daily, rare.window), await ruleHash(rare));
     expect(v.real.nTrades).toBeLessThan(5);
     expect(v.verdict).toBe("NOT ENOUGH TRADES");
+  });
+
+  it("a twin that ties the real return is not beaten", async () => {
+    // Never trades: real return 0 and every twin returns exactly 0. Ties must not count as wins.
+    const never: Rule = { ...base, entry: [{ type: "pct_change", n: 1, op: ">", value: 1000 }] };
+    const v = runVerdict(never, sliceWindow(daily, never.window), await ruleHash(never), 100);
+    expect(v.twins.every((t) => t === v.real.totalReturn)).toBe(true);
+    expect(v.percentile).toBe(0);
   });
 
   it("an oracle that always sits in the best days passes, one in the worst days fails", () => {
