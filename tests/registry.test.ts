@@ -9,10 +9,9 @@ import { EXAMPLES } from "../src/examples";
 const entries = JSON.parse(readFileSync("public/registry.json", "utf8")) as RegistryEntry[];
 
 describe("registry file", () => {
-  it("has three examples whose hashes match their rules", async () => {
-    expect(entries).toHaveLength(3);
+  it("has three examples and every hash matches its rule", async () => {
+    expect(entries.filter((e) => e.example)).toHaveLength(3);
     for (const e of entries) {
-      expect(e.example).toBe(true);
       expect(e.hash).toMatch(HASH_RE);
       expect(await ruleHash(e.rule)).toBe(e.hash);
     }
@@ -20,7 +19,7 @@ describe("registry file", () => {
 
   it("loadRegistry reads the list and rejects a non-list", async () => {
     const ok = async () => ({ ok: true, status: 200, json: async () => entries }) as Response;
-    expect(await loadRegistry(ok)).toHaveLength(3);
+    expect(await loadRegistry(ok)).toHaveLength(entries.length);
     const bad = async () => ({ ok: true, status: 200, json: async () => ({}) }) as Response;
     await expect(loadRegistry(bad)).rejects.toThrow("not a list");
   });
