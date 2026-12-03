@@ -48,7 +48,7 @@ Open the site on "Test a rule". Say: "Anyone can show you a backtest that looks 
 
 1. Click the rule hash link under the verdict, or open "Registry" and then "Example: BTC trend with momentum" (hash starts `7c5f2ae7`).
 2. Say: "Every rule is frozen by its hash before it is tested, so nobody can quietly swap the rule afterwards."
-3. In the Verify box on that page, paste the rule JSON shown on the page and click Verify. It confirms the rule matches the hash. Then change one number and click Verify again: it says the rule does not match.
+3. In the Verify box on that page, paste the rule JSON shown on the page and click Verify. It confirms the rule matches the hash. Then change one number and click Verify again: it says "No match" and shows the different hash.
 4. Say: "Spacing and key order don't matter. Any real change does."
 
 ## 5. What's next (20 s)
