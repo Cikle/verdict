@@ -1,18 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { validateRule } from "../src/validate";
 
-export const good = {
-  v: 1,
-  asset: "BTCUSDT",
-  timeframe: "1d",
-  window: { start: "2022-01-01T00:00:00Z", end: "2024-12-31T00:00:00Z" },
-  entry: [
-    { type: "price_vs_sma", n: 50, side: "above" },
-    { type: "rsi", n: 14, op: "<", value: 40 },
-  ],
-  exit: [{ type: "breakout", n: 10, dir: "low" }],
-  max_hold_bars: 30,
-};
+import { good } from "./helpers";
 
 const errorsOf = (r: unknown) => {
   const v = validateRule(r);
