@@ -6,23 +6,16 @@
     <title>Verdict: is your trading rule better than luck?</title>
   </head>
   <body>
-    <main id="app">
-      <h1>Verdict</h1>
-      <p class="lead">
-        Write a trading rule. Verdict freezes it with a hash, tests it on real candles, then runs 1,000 random twins
-        that trade just as often and stay in the market just as long. If the rule does not beat 95% of them, it is
-        indistinguishable from luck.
-      </p>
-
-      <label for="source">Candles</label>
-      <select id="source"></select>
-
-      <label for="rule">Rule (JSON)</label>
-      <textarea id="rule" rows="22" spellcheck="false"></textarea>
-      <button id="run" type="button">Run verdict</button>
-
-      <section id="out" aria-live="polite"></section>
-    </main>
+    <header>
+      <div class="wrap">
+        <a class="brand" href="#/">Verdict</a>
+        <nav aria-label="Pages">
+          <a href="#/" data-page="test">Test a rule</a>
+          <a href="#/registry" data-page="registry">Registry</a>
+        </nav>
+      </div>
+    </header>
+    <main id="app"></main>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

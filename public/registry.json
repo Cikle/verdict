@@ -1,0 +1,128 @@
+[
+  {
+    "name": "Example: BTC trend with momentum",
+    "hash": "7c5f2ae774c2ee2433e798489ca93abd4143d754ebc3c95e34660d34e49b400c",
+    "registered_at": null,
+    "example": true,
+    "rule": {
+      "v": 1,
+      "asset": "BTCUSDT",
+      "timeframe": "1d",
+      "window": {
+        "start": "2022-01-01T00:00:00Z",
+        "end": "2025-01-01T00:00:00Z"
+      },
+      "fee_bps": 10,
+      "entry": [
+        {
+          "type": "price_vs_sma",
+          "n": 50,
+          "side": "above"
+        },
+        {
+          "type": "pct_change",
+          "n": 7,
+          "op": ">",
+          "value": 3
+        }
+      ],
+      "exit": [
+        {
+          "type": "price_vs_sma",
+          "n": 50,
+          "side": "below"
+        }
+      ],
+      "max_hold_bars": 40
+    },
+    "result": {
+      "verdict": "INDISTINGUISHABLE FROM LUCK",
+      "percentile": 0.711,
+      "total_return": 0.9657626896934737,
+      "buy_hold": 1.0206672092896474,
+      "max_drawdown": 0.46118192430923327,
+      "trades": 28,
+      "twins": 1000
+    }
+  },
+  {
+    "name": "Example: ETH oversold bounce",
+    "hash": "4b6f97edf4323f1a21932fbc9113d581d189d687f701739c9ce96bee01b65e92",
+    "registered_at": null,
+    "example": true,
+    "rule": {
+      "v": 1,
+      "asset": "ETHUSDT",
+      "timeframe": "4h",
+      "window": {
+        "start": "2024-01-01T00:00:00Z",
+        "end": "2024-07-01T00:00:00Z"
+      },
+      "fee_bps": 10,
+      "entry": [
+        {
+          "type": "rsi",
+          "n": 14,
+          "op": "<",
+          "value": 30
+        }
+      ],
+      "exit": [
+        {
+          "type": "rsi",
+          "n": 14,
+          "op": ">",
+          "value": 55
+        }
+      ],
+      "max_hold_bars": 30
+    },
+    "result": {
+      "verdict": "FAIL",
+      "percentile": 0.277,
+      "total_return": -0.04700742505355171,
+      "buy_hold": 0.5037186822433135,
+      "max_drawdown": 0.1687591061209981,
+      "trades": 7,
+      "twins": 1000
+    }
+  },
+  {
+    "name": "Example: BTC 24-hour breakout",
+    "hash": "67fa5d2367bdedae54ddfef45fc353017f0f91b9ba7142869c4929bd7768aa18",
+    "registered_at": null,
+    "example": true,
+    "rule": {
+      "v": 1,
+      "asset": "BTCUSDT",
+      "timeframe": "1h",
+      "window": {
+        "start": "2024-07-01T00:00:00Z",
+        "end": "2025-01-01T00:00:00Z"
+      },
+      "fee_bps": 10,
+      "entry": [
+        {
+          "type": "breakout",
+          "n": 24,
+          "dir": "high"
+        }
+      ],
+      "exit": [
+        {
+          "type": "hold_bars",
+          "n": 12
+        }
+      ]
+    },
+    "result": {
+      "verdict": "FAIL",
+      "percentile": 0.497,
+      "total_return": -0.08191866369450629,
+      "buy_hold": 0.48774963498914525,
+      "max_drawdown": 0.2072826158888573,
+      "trades": 85,
+      "twins": 1000
+    }
+  }
+]
