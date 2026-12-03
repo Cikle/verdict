@@ -163,8 +163,7 @@ select:focus-visible, textarea:focus-visible, input:focus-visible { outline-offs
 .v-none { --c1: #c4c7cc; --c2: #8a8f97; --c3: #3a3e45; --c4: #a7acb3; --c5: #60656d; }
 .vtag {
   display: inline-block;
-  font: 500 11px/1.3 var(--mono);
-  letter-spacing: 0.04em;
+  font: 500 13px/1.3 var(--text);
   padding: 3px 7px;
   border: 1px solid var(--line-2);
   border-radius: 4px;
@@ -172,7 +171,7 @@ select:focus-visible, textarea:focus-visible, input:focus-visible { outline-offs
   background-position: 100% 0, 0 0;
   filter: none;
 }
-.tag { font: 500 11px var(--mono); letter-spacing: 0.04em; border: 1px solid var(--line-2); border-radius: 4px; padding: 1px 6px; color: var(--muted); vertical-align: middle; text-transform: uppercase; }
+.tag { font: 500 13px var(--text); border: 1px solid var(--line-2); border-radius: 4px; padding: 1px 6px; color: var(--muted); vertical-align: middle; }
 h1 .tag { position: relative; top: -0.4em; }
 
 /* Hash chip */
@@ -200,7 +199,7 @@ th, td { text-align: left; padding: 10px 12px 10px 0; border-bottom: 1px solid v
 table.kv th { font-weight: 400; color: var(--muted); }
 table.kv td { font-family: var(--mono); font-variant-numeric: tabular-nums; text-align: right; padding-right: 0; white-space: nowrap; }
 table.list { font-size: 14px; }
-table.list thead th { font: 500 11px var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); border-bottom: 1px solid var(--line-2); }
+table.list thead th { font-size: 13px; font-weight: 500; color: var(--muted); border-bottom: 1px solid var(--line-2); }
 table.list tbody tr:hover { background: #ffffff05; }
 table.list td.n { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 12.5px; color: var(--muted); white-space: nowrap; }
 table.list td:last-child { text-align: right; padding-right: 0; }
@@ -230,5 +229,5 @@ table.list thead th:last-child { text-align: right; padding-right: 0; }
   table.list thead { display: none; }
   table.list tr { display: block; padding: 12px 0; border-bottom: 1px solid var(--line); }
   table.list td, table.list td:last-child { display: block; border: 0; padding: 2px 0; text-align: left; }
-  table.list td::before { content: attr(data-label); display: inline-block; min-width: 92px; font: 11px var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--faint); }
+  table.list td::before { content: attr(data-label); display: inline-block; min-width: 92px; font-size: 13px; color: var(--faint); }
 }

@@ -26,7 +26,8 @@ export const verdictHtml = (label: string, text: string) =>
   `<div class="stamp"><p class="verdict chrome ${TINT[label] ?? "v-luck"}${label.length > 12 ? " long" : ""}">${esc(label)}</p><p class="explain">${esc(text)}</p></div>`;
 
 /** Small static chrome label for tables. */
-export const verdictTag = (label: string) => `<span class="vtag chrome ${TINT[label] ?? "v-luck"}">${esc(label)}</span>`;
+export const verdictTag = (label: string) =>
+  `<span class="vtag chrome ${TINT[label] ?? "v-luck"}">${esc(label.charAt(0) + label.slice(1).toLowerCase())}</span>`;
 
 /** Hash fingerprint chip: short form, full hash on hover and on copy. `hash` must already match HASH_RE. */
 export const hashChip = (hash: string, href?: string) =>
