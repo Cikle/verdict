@@ -67,10 +67,10 @@ async function run() {
     const hash = await ruleHash(rule);
     const r = runVerdict(rule, candles, hash);
     out.innerHTML =
-      `<p class="verdict${r.verdict === "PASS" ? " pass" : ""}">${r.verdict}</p>` +
+      `<p class="verdict${r.verdict === "PASS" ? " pass" : ""}">${esc(r.verdict)}</p>` +
       `<p class="explain">${esc(explain(r.verdict, r.percentile, r.real.nTrades, r.twins.length))}</p>` +
       `<p class="sentence">${esc(describe(rule))}</p>` +
-      `<p class="hash">Rule hash <a href="#/v/${hash}">${shortHash(hash)}</a>. Tested here, not registered anywhere.</p>` +
+      `<p class="hash">Rule hash <a href="#/v/${hash}">${esc(shortHash(hash))}</a>. Tested here, not registered anywhere.</p>` +
       table([
         ["Rule return", pc(r.real.totalReturn)],
         ["Buy and hold", pc(r.real.buyHold)],

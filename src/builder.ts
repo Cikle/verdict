@@ -70,7 +70,7 @@ export function draftToRule(d: Draft): object {
 /** Set the date part of an ISO string, keeping its original time of day. */
 export const withDate = (iso: string, date: string) => date + iso.slice(10);
 
-export const ruleToDraft =(r: Rule): Draft => ({
+export const ruleToDraft = (r: Rule): Draft => ({
   asset: r.asset,
   timeframe: r.timeframe,
   start: r.window.start,

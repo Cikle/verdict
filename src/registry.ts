@@ -31,7 +31,13 @@ export async function loadRegistry(fetchFn: typeof fetch = fetch): Promise<Regis
   const list = (await res.json()) as unknown;
   if (!Array.isArray(list)) throw new Error("The registry file is not a list.");
   return (list as RegistryEntry[]).filter(
-    (e) => e && typeof e.hash === "string" && HASH_RE.test(e.hash) && VERDICTS.includes(e.result?.verdict),
+    (e) =>
+      e &&
+      typeof e.name === "string" &&
+      typeof e.hash === "string" &&
+      HASH_RE.test(e.hash) &&
+      VERDICTS.includes(e.result?.verdict) &&
+      validateRule(e.rule).ok,
   );
 }
 
