@@ -1,4 +1,5 @@
 import "./style.css";
+import { registryOnce } from "./registry";
 import { renderRegistry } from "./view-registry";
 import { renderTest } from "./view-test";
 import { renderVerdict } from "./view-verdict";
@@ -16,5 +17,19 @@ function route() {
   window.scrollTo(0, 0);
 }
 
+// Copy buttons on hash chips.
+document.addEventListener("click", async (ev) => {
+  const btn = (ev.target as HTMLElement).closest<HTMLButtonElement>("button[data-copy]");
+  if (!btn) return;
+  try {
+    await navigator.clipboard.writeText(btn.dataset.copy!);
+    btn.textContent = "Copied";
+  } catch {
+    btn.textContent = "Select it";
+  }
+  setTimeout(() => (btn.textContent = "Copy"), 1500);
+});
+
 window.addEventListener("hashchange", route);
 route();
+registryOnce().catch(() => {}); // warm the registry so its page opens without a wait

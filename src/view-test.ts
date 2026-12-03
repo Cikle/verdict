@@ -1,6 +1,3 @@
-import btc1d from "../fixtures/btcusdt-1d-2022-2024.json";
-import eth4h from "../fixtures/ethusdt-4h-2024h1.json";
-import btc1h from "../fixtures/btcusdt-1h-2024h2.json";
 import {
   assetOptions, blockList, defaultBlock, draftToRule, emptyDraft, ruleToDraft, timeframeOptions, withDate,
   type Draft, type ListName,
@@ -9,17 +6,18 @@ import { fetchCandles, fromFixture, sliceWindow, type Candle } from "./data";
 import { describe } from "./describe";
 import { EXAMPLES } from "./examples";
 import { explain } from "./explain";
-import { errorList, esc, pc, shortHash, table } from "./format";
+import { errorList, esc, hashChip, pc, table, verdictHtml } from "./format";
 import { ruleHash } from "./hash";
 import { histogramSvg } from "./histogram";
 import type { Block, Rule, Timeframe } from "./rule";
 import { runVerdict } from "./twins";
 import { validateRule } from "./validate";
 
+// Saved samples load on first use, so they stay out of the main bundle.
 const SAMPLES = [
-  { asset: "BTCUSDT", timeframe: "1d", rows: btc1d },
-  { asset: "ETHUSDT", timeframe: "4h", rows: eth4h },
-  { asset: "BTCUSDT", timeframe: "1h", rows: btc1h },
+  { asset: "BTCUSDT", timeframe: "1d", load: () => import("../fixtures/btcusdt-1d-2022-2024.json") },
+  { asset: "ETHUSDT", timeframe: "4h", load: () => import("../fixtures/ethusdt-4h-2024h1.json") },
+  { asset: "BTCUSDT", timeframe: "1h", load: () => import("../fixtures/btcusdt-1h-2024h2.json") },
 ];
 
 const EXAMPLE_LIST: { id: keyof typeof EXAMPLES; label: string; saved: boolean }[] = [
@@ -36,11 +34,11 @@ let saved = false; // false = download live from Binance
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
-function candlesFor(rule: Rule): Promise<Candle[]> {
+async function candlesFor(rule: Rule): Promise<Candle[]> {
   if (!saved) return fetchCandles(rule.asset, rule.timeframe, Date.parse(rule.window.start), Date.parse(rule.window.end));
   const s = SAMPLES.find((x) => x.asset === rule.asset && x.timeframe === rule.timeframe);
   if (!s) throw new Error(`There is no saved sample for ${rule.asset} ${rule.timeframe}. Choose "Live from Binance".`);
-  return Promise.resolve(fromFixture(s.rows));
+  return fromFixture((await s.load()).default);
 }
 
 async function run() {
@@ -60,17 +58,17 @@ async function run() {
   const rule = v.rule;
   const btn = $<HTMLButtonElement>("run");
   btn.disabled = true;
-  out.textContent = saved ? "Running..." : "Downloading candles and running...";
+  out.innerHTML = `<p class="loading">${saved ? "Running 1,000 twins..." : "Downloading candles and running 1,000 twins..."}</p>`;
   try {
     const candles = sliceWindow(await candlesFor(rule), rule.window);
     if (candles.length < 2) throw new Error("No candles inside the rule's window.");
     const hash = await ruleHash(rule);
     const r = runVerdict(rule, candles, hash);
     out.innerHTML =
-      `<p class="verdict${r.verdict === "PASS" ? " pass" : ""}">${esc(r.verdict)}</p>` +
-      `<p class="explain">${esc(explain(r.verdict, r.percentile, r.real.nTrades, r.twins.length))}</p>` +
-      `<p class="sentence">${esc(describe(rule))}</p>` +
-      `<p class="hash">Rule hash <a href="#/v/${hash}">${esc(shortHash(hash))}</a>. Tested here, not registered anywhere.</p>` +
+      `<div class="result">` +
+      verdictHtml(r.verdict, explain(r.verdict, r.percentile, r.real.nTrades, r.twins.length)) +
+      histogramSvg(r.twins, r.real.totalReturn) +
+      `<div class="facts">` +
       table([
         ["Rule return", pc(r.real.totalReturn)],
         ["Buy and hold", pc(r.real.buyHold)],
@@ -78,12 +76,25 @@ async function run() {
         ["Max drawdown", pc(-r.real.maxDrawdown)],
         ["Trades", String(r.real.nTrades)],
       ]) +
-      histogramSvg(r.twins, r.real.totalReturn);
+      `<div class="about"><p class="sentence">${esc(describe(rule))}</p>` +
+      `<p>Rule hash ${hashChip(hash, `#/v/${hash}`)}</p><p class="muted">Tested here, not registered anywhere.</p></div>` +
+      `</div></div>`;
   } catch (e) {
     out.innerHTML = errorList([(e as Error).message]);
   } finally {
     btn.disabled = false;
   }
+  out.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+}
+
+/** Put a rule into the builder and JSON box. */
+function loadExample(id: keyof typeof EXAMPLES, fromSaved: boolean) {
+  const v = validateRule(EXAMPLES[id]);
+  if (!v.ok) return;
+  draft = ruleToDraft(v.rule);
+  saved = fromSaved;
+  drawInputs();
+  writeJson();
 }
 
 function writeJson() {
@@ -112,7 +123,17 @@ export function renderTest(app: HTMLElement) {
     <h1>Test a rule</h1>
     <p class="lead">Describe a long-only trading rule. Verdict tests it on real candles, then runs 1,000 random twins
     that trade just as often and stay in the market just as long. A rule has to beat 95% of them to count as more than luck.</p>
+    <ol class="steps">
+      <li><b>01</b>Write a rule.</li>
+      <li><b>02</b>Freeze it.</li>
+      <li><b>03</b>Face 1,000 random twins.</li>
+    </ol>
+    <div class="try">
+      <button id="try" type="button" class="primary">Try an example</button>
+      <p>BTC daily, 50-day average crossover, 2022 to 2024, saved candles.</p>
+    </div>
 
+    <section class="panel" aria-label="Rule builder">
     <h2>Start from</h2>
     <label>Example<select id="example"><option value="">Pick an example to load</option>${EXAMPLE_LIST.map((e) => `<option value="${e.id}">${esc(e.label)}</option>`).join("")}</select></label>
 
@@ -137,6 +158,7 @@ export function renderTest(app: HTMLElement) {
     <p class="lead">The builder writes this. Paste your own rule here instead and the builder follows.</p>
     <textarea id="rule" rows="16" spellcheck="false"></textarea>
     <button id="run" type="button" class="primary">Run verdict</button>
+    </section>
     <section id="out" aria-live="polite"></section>`;
 
   $<HTMLTextAreaElement>("rule").value = jsonText;
@@ -154,13 +176,11 @@ export function renderTest(app: HTMLElement) {
 
   $("example").addEventListener("input", () => {
     const ex = EXAMPLE_LIST.find((e) => e.id === $<HTMLSelectElement>("example").value);
-    if (!ex) return;
-    const v = validateRule(EXAMPLES[ex.id]);
-    if (!v.ok) return;
-    draft = ruleToDraft(v.rule);
-    saved = ex.saved;
-    drawInputs();
-    writeJson();
+    if (ex) loadExample(ex.id, ex.saved);
+  });
+  $("try").addEventListener("click", () => {
+    loadExample("demo", true);
+    void run();
   });
 
   // Block rows: one handler for all of them.
