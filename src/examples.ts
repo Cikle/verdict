@@ -1,6 +1,12 @@
 const win = (start: string, end: string) => ({ start: `${start}T00:00:00Z`, end: `${end}T00:00:00Z` });
 
-export const EXAMPLES: Record<"btc1d" | "eth4h" | "btc1h" | "live", object> = {
+export const EXAMPLES: Record<"demo" | "btc1d" | "eth4h" | "btc1h" | "live", object> = {
+  // Rule A from docs/DEMO.md: the "Try an example" button.
+  demo: {
+    v: 1, asset: "BTCUSDT", timeframe: "1d", window: win("2022-01-01", "2025-01-01"), fee_bps: 10,
+    entry: [{ type: "price_vs_sma", n: 50, side: "above" }],
+    exit: [{ type: "price_vs_sma", n: 50, side: "below" }],
+  },
   btc1d: {
     v: 1, asset: "BTCUSDT", timeframe: "1d", window: win("2022-01-01", "2025-01-01"), fee_bps: 10,
     entry: [{ type: "price_vs_sma", n: 50, side: "above" }, { type: "pct_change", n: 7, op: ">", value: 3 }],
