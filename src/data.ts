@@ -29,6 +29,10 @@ export function fromFixture(rows: number[][]): Candle[] {
   return rows.map(([t, o, h, l, c, v]) => ({ t: t!, o: o!, h: h!, l: l!, c: c!, v: v! }));
 }
 
+/** Candles that open inside [start, end). */
+export const sliceWindow = (k: Candle[], w: { start: string; end: string }): Candle[] =>
+  k.filter((x) => x.t >= Date.parse(w.start) && x.t < Date.parse(w.end));
+
 type FetchFn = (url: string) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
 
 /** Fetch every candle that opens in [startMs, endMs), paging 1000 at a time. */
