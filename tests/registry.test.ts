@@ -1,0 +1,55 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { explain, wholePct } from "../src/explain";
+import { ruleHash } from "../src/hash";
+import { HASH_RE, loadRegistry, verifyRuleText, type RegistryEntry } from "../src/registry";
+import { EXAMPLES } from "../src/examples";
+
+const entries = JSON.parse(readFileSync("public/registry.json", "utf8")) as RegistryEntry[];
+
+describe("registry file", () => {
+  it("has three examples whose hashes match their rules", async () => {
+    expect(entries).toHaveLength(3);
+    for (const e of entries) {
+      expect(e.example).toBe(true);
+      expect(e.hash).toMatch(HASH_RE);
+      expect(await ruleHash(e.rule)).toBe(e.hash);
+    }
+  });
+
+  it("loadRegistry reads the list and rejects a non-list", async () => {
+    const ok = async () => ({ ok: true, status: 200, json: async () => entries }) as Response;
+    expect(await loadRegistry(ok)).toHaveLength(3);
+    const bad = async () => ({ ok: true, status: 200, json: async () => ({}) }) as Response;
+    await expect(loadRegistry(bad)).rejects.toThrow("not a list");
+  });
+});
+
+describe("verify box", () => {
+  const e = entries[0]!;
+  it("matches the same rule however it is formatted", async () => {
+    expect((await verifyRuleText(JSON.stringify(EXAMPLES.btc1d, null, 4), e.hash)).state).toBe("match");
+    expect((await verifyRuleText(JSON.stringify(e.rule), e.hash)).state).toBe("match");
+  });
+  it("does not match a changed rule", async () => {
+    const edited = { ...e.rule, fee_bps: 11 };
+    expect((await verifyRuleText(JSON.stringify(edited), e.hash)).state).toBe("no-match");
+  });
+  it("reports bad JSON and invalid rules", async () => {
+    expect((await verifyRuleText("{", e.hash)).state).toBe("invalid");
+    expect((await verifyRuleText("{}", e.hash)).state).toBe("invalid");
+  });
+});
+
+describe("explain", () => {
+  it("says it plainly", () => {
+    expect(explain("PASS", 0.973, 40, 1000)).toBe("Beat 97% of 1,000 random twins that traded just as often. 95% is the bar.");
+  });
+  it("never rounds a near miss up to the bar", () => {
+    expect(wholePct(0.9499)).toBe("94%");
+    expect(explain("INDISTINGUISHABLE FROM LUCK", 0.9499, 40, 1000)).toContain("94%");
+  });
+  it("too few trades names the trade count", () => {
+    expect(explain("NOT ENOUGH TRADES", 0, 3, 1000)).toContain("Only 3 trades");
+  });
+});
