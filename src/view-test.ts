@@ -1,0 +1,217 @@
+import btc1d from "../fixtures/btcusdt-1d-2022-2024.json";
+import eth4h from "../fixtures/ethusdt-4h-2024h1.json";
+import btc1h from "../fixtures/btcusdt-1h-2024h2.json";
+import {
+  assetOptions, blockList, defaultBlock, draftToRule, emptyDraft, ruleToDraft, timeframeOptions,
+  type Draft, type ListName,
+} from "./builder";
+import { fetchCandles, fromFixture, sliceWindow, type Candle } from "./data";
+import { describe } from "./describe";
+import { EXAMPLES } from "./examples";
+import { explain } from "./explain";
+import { errorList, esc, pc, shortHash, table } from "./format";
+import { ruleHash } from "./hash";
+import { histogramSvg } from "./histogram";
+import type { Block, Rule, Timeframe } from "./rule";
+import { runVerdict } from "./twins";
+import { validateRule } from "./validate";
+
+const SAMPLES = [
+  { asset: "BTCUSDT", timeframe: "1d", rows: btc1d },
+  { asset: "ETHUSDT", timeframe: "4h", rows: eth4h },
+  { asset: "BTCUSDT", timeframe: "1h", rows: btc1h },
+];
+
+const EXAMPLE_LIST: { id: keyof typeof EXAMPLES; label: string; saved: boolean }[] = [
+  { id: "btc1d", label: "BTC daily, trend plus momentum (saved sample)", saved: true },
+  { id: "eth4h", label: "ETH 4-hour, oversold bounce (saved sample)", saved: true },
+  { id: "btc1h", label: "BTC hourly, 24-hour breakout (saved sample)", saved: true },
+  { id: "live", label: "BTC daily, above its 100-bar average (live download)", saved: false },
+];
+
+// State survives moving between pages.
+let draft: Draft = emptyDraft();
+let jsonText = JSON.stringify(draftToRule(draft), null, 2);
+let saved = false; // false = download live from Binance
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+
+function candlesFor(rule: Rule): Promise<Candle[]> {
+  if (!saved) return fetchCandles(rule.asset, rule.timeframe, Date.parse(rule.window.start), Date.parse(rule.window.end));
+  const s = SAMPLES.find((x) => x.asset === rule.asset && x.timeframe === rule.timeframe);
+  if (!s) throw new Error(`There is no saved sample for ${rule.asset} ${rule.timeframe}. Choose "Live from Binance".`);
+  return Promise.resolve(fromFixture(s.rows));
+}
+
+async function run() {
+  const out = $("out");
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse($<HTMLTextAreaElement>("rule").value);
+  } catch (e) {
+    out.innerHTML = errorList([`The rule is not valid JSON: ${(e as Error).message}`]);
+    return;
+  }
+  const v = validateRule(parsed);
+  if (!v.ok) {
+    out.innerHTML = errorList(v.errors);
+    return;
+  }
+  const rule = v.rule;
+  const btn = $<HTMLButtonElement>("run");
+  btn.disabled = true;
+  out.textContent = saved ? "Running..." : "Downloading candles and running...";
+  try {
+    const candles = sliceWindow(await candlesFor(rule), rule.window);
+    if (candles.length < 2) throw new Error("No candles inside the rule's window.");
+    const hash = await ruleHash(rule);
+    const r = runVerdict(rule, candles, hash);
+    out.innerHTML =
+      `<p class="verdict${r.verdict === "PASS" ? " pass" : ""}">${r.verdict}</p>` +
+      `<p class="explain">${esc(explain(r.verdict, r.percentile, r.real.nTrades, r.twins.length))}</p>` +
+      `<p class="sentence">${esc(describe(rule))}</p>` +
+      `<p class="hash">Rule hash <a href="#/v/${hash}">${shortHash(hash)}</a>. Tested here, not registered anywhere.</p>` +
+      table([
+        ["Rule return", pc(r.real.totalReturn)],
+        ["Buy and hold", pc(r.real.buyHold)],
+        ["Median twin", pc(r.median)],
+        ["Max drawdown", pc(-r.real.maxDrawdown)],
+        ["Trades", String(r.real.nTrades)],
+      ]) +
+      histogramSvg(r.twins, r.real.totalReturn);
+  } catch (e) {
+    out.innerHTML = errorList([(e as Error).message]);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function writeJson() {
+  jsonText = JSON.stringify(draftToRule(draft), null, 2);
+  $<HTMLTextAreaElement>("rule").value = jsonText;
+}
+
+function drawBlocks() {
+  $("entry-blocks").innerHTML = blockList(draft, "entry");
+  $("exit-blocks").innerHTML = blockList(draft, "exit");
+}
+
+function drawInputs() {
+  $<HTMLSelectElement>("asset").innerHTML = assetOptions(draft.asset);
+  $<HTMLSelectElement>("timeframe").innerHTML = timeframeOptions(draft.timeframe);
+  $<HTMLInputElement>("start").value = draft.start;
+  $<HTMLInputElement>("end").value = draft.end;
+  $<HTMLInputElement>("fee").value = String(draft.fee_bps);
+  $<HTMLInputElement>("maxhold").value = draft.max_hold === null ? "" : String(draft.max_hold);
+  $<HTMLSelectElement>("source").value = saved ? "saved" : "live";
+  drawBlocks();
+}
+
+export function renderTest(app: HTMLElement) {
+  app.innerHTML = `
+    <h1>Test a rule</h1>
+    <p class="lead">Describe a long-only trading rule. Verdict tests it on real candles, then runs 1,000 random twins
+    that trade just as often and stay in the market just as long. A rule has to beat 95% of them to count as more than luck.</p>
+
+    <h2>Start from</h2>
+    <label>Example<select id="example"><option value="">Pick an example to load</option>${EXAMPLE_LIST.map((e) => `<option value="${e.id}">${esc(e.label)}</option>`).join("")}</select></label>
+
+    <h2>Market</h2>
+    <div class="row">
+      <label>Asset<select id="asset"></select></label>
+      <label>Candle size<select id="timeframe"></select></label>
+      <label>From<input type="date" id="start"></label>
+      <label>To (not included)<input type="date" id="end"></label>
+      <label>Fee per side (bps)<input type="number" id="fee" min="0" max="1000" step="any" inputmode="decimal"></label>
+    </div>
+    <label>Candles<select id="source"><option value="live">Live from Binance</option><option value="saved">Saved samples (works offline)</option></select></label>
+
+    <h2>Buy when all of these are true</h2>
+    <div id="entry-blocks"></div>
+
+    <h2>Sell when any of these is true</h2>
+    <div id="exit-blocks"></div>
+    <label>Or sell after this many bars (optional)<input type="number" id="maxhold" min="1" step="1" inputmode="numeric"></label>
+
+    <h2>Rule JSON</h2>
+    <p class="lead">The builder writes this. Paste your own rule here instead and the builder follows.</p>
+    <textarea id="rule" rows="16" spellcheck="false"></textarea>
+    <button id="run" type="button" class="primary">Run verdict</button>
+    <section id="out" aria-live="polite"></section>`;
+
+  $<HTMLTextAreaElement>("rule").value = jsonText;
+  drawInputs();
+
+  const num = (id: string) => ($<HTMLInputElement>(id).value === "" ? NaN : Number($<HTMLInputElement>(id).value));
+  const field = (id: string, apply: () => void) => $(id).addEventListener("input", () => { apply(); writeJson(); });
+  field("asset", () => (draft.asset = $<HTMLSelectElement>("asset").value));
+  field("timeframe", () => (draft.timeframe = $<HTMLSelectElement>("timeframe").value as Timeframe));
+  field("start", () => (draft.start = $<HTMLInputElement>("start").value));
+  field("end", () => (draft.end = $<HTMLInputElement>("end").value));
+  field("fee", () => (draft.fee_bps = num("fee")));
+  field("maxhold", () => (draft.max_hold = $<HTMLInputElement>("maxhold").value === "" ? null : num("maxhold")));
+  $("source").addEventListener("input", () => (saved = $<HTMLSelectElement>("source").value === "saved"));
+
+  $("example").addEventListener("input", () => {
+    const ex = EXAMPLE_LIST.find((e) => e.id === $<HTMLSelectElement>("example").value);
+    if (!ex) return;
+    const v = validateRule(EXAMPLES[ex.id]);
+    if (!v.ok) return;
+    draft = ruleToDraft(v.rule);
+    saved = ex.saved;
+    drawInputs();
+    writeJson();
+  });
+
+  // Block rows: one handler for all of them.
+  const blockOf = (el: HTMLElement) => {
+    const row = el.closest<HTMLElement>(".block");
+    return row ? { list: row.dataset.list as ListName, i: Number(row.dataset.i) } : null;
+  };
+  for (const id of ["entry-blocks", "exit-blocks"]) {
+    $(id).addEventListener("input", (ev) => {
+      const el = ev.target as HTMLInputElement | HTMLSelectElement;
+      const at = blockOf(el);
+      const f = el.dataset.f;
+      if (!at || !f) return;
+      const cur = draft[at.list][at.i]!;
+      if (f === "type") {
+        draft[at.list][at.i] = defaultBlock(el.value as Block["type"]);
+        drawBlocks();
+      } else {
+        (cur as unknown as Record<string, unknown>)[f] = el.type === "number" ? (el.value === "" ? NaN : Number(el.value)) : el.value;
+      }
+      writeJson();
+    });
+    $(id).addEventListener("click", (ev) => {
+      const btn = (ev.target as HTMLElement).closest<HTMLElement>("[data-act]");
+      if (!btn) return;
+      if (btn.dataset.act === "remove") {
+        const at = blockOf(btn)!;
+        draft[at.list].splice(at.i, 1);
+      } else {
+        const list = btn.closest<HTMLElement>(".add")!.dataset.list as ListName;
+        const type = btn.closest<HTMLElement>(".add")!.querySelector("select")!.value as Block["type"];
+        draft[list].push(defaultBlock(type));
+      }
+      drawBlocks();
+      writeJson();
+    });
+  }
+
+  // Pasted JSON: if it is a valid rule, the builder follows it.
+  $("rule").addEventListener("input", () => {
+    jsonText = $<HTMLTextAreaElement>("rule").value;
+    try {
+      const v = validateRule(JSON.parse(jsonText));
+      if (v.ok) {
+        draft = ruleToDraft(v.rule);
+        drawInputs();
+      }
+    } catch {
+      /* half-typed JSON: leave the builder alone */
+    }
+  });
+
+  $("run").addEventListener("click", run);
+}
