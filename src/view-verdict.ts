@@ -1,9 +1,9 @@
 import { BAR_MS, fetchCandles } from "./data";
 import { describe } from "./describe";
 import { explain } from "./explain";
-import { errorList, esc, pc, table } from "./format";
+import { errorList, esc, hashChip, pc, table, verdictHtml } from "./format";
 import { checkOnChain, consensusToIso, hashscanUrl } from "./hedera";
-import { HASH_RE, loadRegistry, verifyRuleText, type RegistryEntry, type RegistryResult } from "./registry";
+import { HASH_RE, registryOnce, verifyRuleText, type RegistryEntry, type RegistryResult } from "./registry";
 import { runVerdict } from "./twins";
 import { registeredText, windowText } from "./view-registry";
 
@@ -33,9 +33,32 @@ async function forwardResult(e: RegistryEntry, nowMs: number): Promise<RegistryR
 /** No forward result: still running, or the window closed with fewer than MIN_FORWARD_TRADES trades. */
 export function pendingHtml(e: RegistryEntry, nowMs: number): string {
   if (nowMs > Date.parse(e.rule.window.end)) {
-    return `<p class="verdict">NOT ENOUGH TRADES</p><p class="explain">The window has closed with fewer than ${MIN_FORWARD_TRADES} trades. At least ${MIN_FORWARD_TRADES} are needed before a comparison means anything.</p>`;
+    return verdictHtml(
+      "NOT ENOUGH TRADES",
+      `The window has closed with fewer than ${MIN_FORWARD_TRADES} trades. At least ${MIN_FORWARD_TRADES} are needed before a comparison means anything.`,
+    );
   }
   return `<p class="verdict">Forward test running since ${esc(e.registered_at!.slice(0, 10))}, check back later</p>`;
+}
+
+const resultHtml = (r: RegistryResult) =>
+  verdictHtml(r.verdict, explain(r.verdict, r.percentile, r.trades, r.twins)) +
+  table([
+    ["Rule return", pc(r.total_return)],
+    ["Buy and hold", pc(r.buy_hold)],
+    ["Max drawdown", pc(-r.max_drawdown)],
+    ["Trades", String(r.trades)],
+    ["Twins", r.twins.toLocaleString("en-US")],
+  ]);
+
+/** Registered rules: the forward test needs live candles, so the page shows first and the result follows. */
+async function fillForward(e: RegistryEntry, slot: HTMLElement) {
+  try {
+    const r = await forwardResult(e, Date.now());
+    slot.innerHTML = r ? resultHtml(r) : pendingHtml(e, Date.now());
+  } catch (err) {
+    slot.innerHTML = errorList([(err as Error).message]);
+  }
 }
 
 function chainHtml(e: RegistryEntry): string {
@@ -47,40 +70,24 @@ function chainHtml(e: RegistryEntry): string {
   );
 }
 
-async function entryHtml(e: RegistryEntry): Promise<string> {
-  let r = e.result;
-  let running = "";
-  if (e.hedera) {
-    try {
-      r = (await forwardResult(e, Date.now())) ?? undefined;
-    } catch (err) {
-      running = errorList([(err as Error).message]);
-    }
-    if (!r) running ||= pendingHtml(e, Date.now());
-  }
+function entryHtml(e: RegistryEntry): string {
   const head = `<h1>${esc(e.name)}${e.example ? ' <span class="tag">example</span>' : ""}</h1>`;
+  const verdict = e.hedera
+    ? `<p class="loading">Running the forward test on candles since ${esc(e.registered_at!.slice(0, 10))}...</p>`
+    : e.result
+      ? resultHtml(e.result)
+      : "";
   const body =
+    `<h2>The rule</h2>` +
     (e.hedera ? chainHtml(e) : "") +
     `<p class="sentence">${esc(describe(e.rule))}</p>` +
     table([
-      ...(r
-        ? ([
-            ["Rule return", pc(r.total_return)],
-            ["Buy and hold", pc(r.buy_hold)],
-            ["Max drawdown", pc(-r.max_drawdown)],
-            ["Trades", String(r.trades)],
-            ["Twins", String(r.twins)],
-          ] as [string, string][])
-        : []),
       ["Window", windowText(e)],
       ["Registered", registeredText(e)],
     ]) +
-    `<h2>Rule hash</h2><p class="hash">${e.hash}</p>` +
+    `<h2>Rule hash</h2><p>${hashChip(e.hash)}</p><p class="hashfull">${e.hash}</p>` +
     `<h2>Rule JSON</h2><pre>${esc(JSON.stringify(e.rule, null, 2))}</pre>`;
-  const verdict = r
-    ? `<p class="verdict${r.verdict === "PASS" ? " pass" : ""}">${esc(r.verdict)}</p><p class="explain">${esc(explain(r.verdict, r.percentile, r.trades, r.twins))}</p>`
-    : running;
-  return head + verdict + body;
+  return head + `<div id="fwd" aria-live="polite">${verdict}</div>` + body;
 }
 
 async function wireChain(e: RegistryEntry, fetchFn: typeof fetch = fetch) {
@@ -116,14 +123,14 @@ export async function renderVerdict(app: HTMLElement, hash: string) {
     app.innerHTML = `<h1>Verdict</h1>${errorList(["That is not a rule hash. A hash is 64 characters, 0-9 and a-f."])}`;
     return;
   }
-  app.innerHTML = "Loading...";
+  app.innerHTML = `<p class="loading">Loading the registry...</p>`;
   let head: string;
   let entry: RegistryEntry | undefined;
   try {
-    const e = (entry = (await loadRegistry()).find((x) => x.hash === hash));
+    const e = (entry = (await registryOnce()).find((x) => x.hash === hash));
     head = e
-      ? await entryHtml(e)
-      : `<h1>Verdict</h1><p>No rule with this hash is in the registry.</p><h2>Rule hash</h2><p class="hash">${hash}</p>`;
+      ? entryHtml(e)
+      : `<h1>Verdict</h1><p>No rule with this hash is in the registry.</p><h2>Rule hash</h2><p>${hashChip(hash)}</p><p class="hashfull">${hash}</p>`;
   } catch (err) {
     head = `<h1>Verdict</h1>${errorList([(err as Error).message])}<p class="hash">${hash}</p>`;
   }
@@ -133,7 +140,10 @@ export async function renderVerdict(app: HTMLElement, hash: string) {
     `<textarea id="verify-text" rows="10" spellcheck="false" aria-label="Rule JSON to verify"></textarea>` +
     `<button id="verify" type="button" class="primary">Verify</button>` +
     `<div id="verify-out" aria-live="polite"></div>`;
-  if (entry?.hedera) wireChain(entry);
+  if (entry?.hedera) {
+    wireChain(entry);
+    void fillForward(entry, document.getElementById("fwd")!);
+  }
   document.getElementById("verify")!.addEventListener("click", async () => {
     const res = await verifyRuleText((document.getElementById("verify-text") as HTMLTextAreaElement).value, hash);
     const o = document.getElementById("verify-out")!;
