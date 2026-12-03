@@ -1,40 +1,61 @@
 const W = 640;
-const H = 220;
-const PAD = { l: 8, r: 8, t: 22, b: 28 };
-const BINS = 30;
+const H = 300;
+const PAD = { l: 8, r: 8, t: 84, b: 34 };
+const BINS = 60;
+const ROW = [20, 44, 68]; // label rows: your rule, 95% bar, median
 
-const pct = (x: number) => `${(x * 100).toFixed(0)}%`;
+const pct = (x: number) => `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x * 100).toFixed(0)}%`;
 
-/** Plain SVG histogram of twin returns with the real return marked. `twins` need not be sorted. */
+/** SVG histogram of twin returns with your rule, the 95% bar and the median marked. `twins` need not be sorted. */
 export function histogramSvg(twins: number[], real: number): string {
-  const lo = Math.min(real, ...twins);
-  const hi = Math.max(real, ...twins);
+  const s = [...twins].sort((a, b) => a - b);
+  const n = s.length;
+  const median = s[Math.floor(n / 2)] ?? 0; // same index as runVerdict
+  const bar95 = s[Math.max(0, Math.ceil(n * 0.95) - 1)] ?? 0; // PASS needs a return strictly above this twin
+  const lo = Math.min(real, s[0] ?? real);
+  const hi = Math.max(real, s[n - 1] ?? real);
   const span = hi - lo || 1;
   const counts = new Array<number>(BINS).fill(0);
-  for (const t of twins) counts[Math.min(BINS - 1, Math.floor(((t - lo) / span) * BINS))]!++;
+  for (const t of s) counts[Math.min(BINS - 1, Math.floor(((t - lo) / span) * BINS))]!++;
   const max = Math.max(...counts, 1);
   const iw = W - PAD.l - PAD.r;
   const ih = H - PAD.t - PAD.b;
+  const base = PAD.t + ih;
   const x = (v: number) => PAD.l + ((v - lo) / span) * iw;
   const bw = iw / BINS;
   const bars = counts
     .map((c, i) => {
       const h = (c / max) * ih;
-      return `<rect x="${(PAD.l + i * bw + 1).toFixed(1)}" y="${(PAD.t + ih - h).toFixed(1)}" width="${(bw - 2).toFixed(1)}" height="${h.toFixed(1)}" fill="#9a9a9a"/>`;
+      return `<rect x="${(PAD.l + i * bw + 0.75).toFixed(1)}" y="${(base - h).toFixed(1)}" width="${(bw - 1.5).toFixed(1)}" height="${h.toFixed(1)}" fill="#4a4f58" style="animation-delay:${i * 2}ms"/>`;
     })
     .join("");
-  const rx = x(real).toFixed(1);
-  const anchor = x(real) > W * 0.7 ? "end" : "start";
-  const tx = (x(real) + (anchor === "end" ? -6 : 6)).toFixed(1);
+
+  const mark = (v: number, row: number, cls: string, label: string, stroke: string, extra: string) => {
+    const mx = x(v);
+    const end = mx > W * 0.62;
+    const tx = (mx + (end ? -7 : 7)).toFixed(1);
+    return (
+      `<line class="${cls}" x1="${mx.toFixed(1)}" x2="${mx.toFixed(1)}" y1="${ROW[row]! - 12}" y2="${base}" stroke="${stroke}" ${extra}/>` +
+      `<text x="${tx}" y="${ROW[row]}" text-anchor="${end ? "end" : "start"}" fill="${stroke}">${label}</text>`
+    );
+  };
+
+  const ticks = [lo, hi, ...(lo < 0 && hi > 0 && x(0) - PAD.l > 70 && W - PAD.r - x(0) > 70 ? [0] : [])];
+  const tickText = ticks
+    .map((v) => {
+      const a = v === lo ? "start" : v === hi ? "end" : "middle";
+      return `<line x1="${x(v).toFixed(1)}" x2="${x(v).toFixed(1)}" y1="${base}" y2="${base + 5}" stroke="#ffffff40"/><text x="${x(v).toFixed(1)}" y="${H - 6}" text-anchor="${a}" fill="#9095a0">${pct(v)}</text>`;
+    })
+    .join("");
+
   return (
-    `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Histogram of twin returns with the real rule marked">` +
-    bars +
-    `<line x1="${PAD.l}" x2="${W - PAD.r}" y1="${PAD.t + ih}" y2="${PAD.t + ih}" stroke="#111" stroke-width="1"/>` +
-    `<line class="real" x1="${rx}" x2="${rx}" y1="${PAD.t - 6}" y2="${PAD.t + ih}" stroke="#0b5fff" stroke-width="2"/>` +
-    `<text x="${tx}" y="${PAD.t - 8}" text-anchor="${anchor}" font-size="12" fill="#0b5fff">real ${pct(real)}</text>` +
-    `<text x="${PAD.l}" y="${H - 8}" font-size="12" fill="#111">${pct(lo)}</text>` +
-    `<text x="${W - PAD.r}" y="${H - 8}" text-anchor="end" font-size="12" fill="#111">${pct(hi)}</text>` +
-    `<text x="${W / 2}" y="${H - 8}" text-anchor="middle" font-size="12" fill="#555">total return of ${twins.length} twins</text>` +
-    `</svg>`
+    `<figure class="hist"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Histogram of ${n} twin returns: your rule ${pct(real)}, 95% bar ${pct(bar95)}, median ${pct(median)}">` +
+    `<g class="bars">${bars}</g>` +
+    `<line x1="${PAD.l}" x2="${W - PAD.r}" y1="${base}" y2="${base}" stroke="#ffffff33" stroke-width="1"/>` +
+    tickText +
+    mark(median, 2, "median", `median ${pct(median)}`, "#9095a0", 'stroke-width="1"') +
+    mark(bar95, 1, "bar95", `95% bar ${pct(bar95)}`, "#d7dae0", 'stroke-width="1" stroke-dasharray="4 4"') +
+    mark(real, 0, "real", `your rule ${pct(real)}`, "#c6f23f", 'stroke-width="2"') +
+    `</svg><figcaption>Total return of ${n.toLocaleString("en-US")} random twins with the same number of trades and holding lengths. To pass, your rule has to land right of the 95% bar.</figcaption></figure>`
   );
 }
