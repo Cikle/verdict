@@ -11,9 +11,10 @@ Most backtests look good by luck. Try enough rules on one stretch of price histo
 ## How the verdict is computed
 
 1. The rule is validated and turned into canonical JSON (sorted keys, no whitespace). Its SHA-256 hash is the rule's ID, so key order or spacing never changes it.
-2. The rule is backtested. Signals are read on a bar close and filled at the next bar's open, and fees are charged on both sides.
-3. 1,000 random twins are run on the same candles. Each twin makes the same number of trades with the same holding lengths, placed at random non-overlapping start bars. The random generator is seeded from the hash, so the same rule always gives the same verdict.
-4. The real return is ranked among the twins:
+2. To register a rule, its hash is written to a Hedera Consensus Service topic on testnet. The network's consensus timestamp proves the rule existed before its test window started, and anyone can re-hash the rule and check it through the public mirror node. A registered rule is a forward test: it only counts candles after that timestamp.
+3. The rule is backtested. Signals are read on a bar close and filled at the next bar's open, and fees are charged on both sides.
+4. 1,000 random twins are run on the same candles. Each twin makes the same number of trades with the same holding lengths, placed at random non-overlapping start bars. The random generator is seeded from the hash, so the same rule always gives the same verdict.
+5. The real return is ranked among the twins:
    - PASS: beats at least 95% of twins.
    - FAIL: ends below the median twin.
    - INDISTINGUISHABLE FROM LUCK: anything in between.
@@ -52,6 +53,16 @@ npm run build
 
 `npm run typecheck` runs the TypeScript check alone.
 
+## Register a rule on Hedera
+
+The rule's `window.start` must be in the future. The env file needs `HEDERA_ACCOUNT_ID=...` and `HEDERA_PRIVATE_KEY=...` (ECDSA hex); the script never prints the key.
+
+```
+HEDERA_ENV_FILE=<path to env file> npx vite-node scripts/register.ts rule.json "name"
+```
+
+Add `--dry-run` to see the hash and message without sending anything. The first run creates the topic and saves it in `public/hedera.json`; later runs reuse it. The entry is appended to `public/registry.json`.
+
 ## Layout
 
 - `src/main.ts`: hash router for the three pages.
@@ -70,6 +81,8 @@ npm run build
 - `src/explain.ts`: the sentence under the verdict.
 - `src/histogram.ts`: SVG histogram of twin returns.
 - `src/registry.ts`: registry loading and hash verification.
+- `src/hedera.ts`: registry message format and the mirror node check (no SDK).
+- `scripts/register.ts`: Hedera registration (the SDK is used here only).
 - `src/format.ts`: HTML escaping and number formatting.
 - `src/examples.ts`: example rules.
 - `src/style.css`: styles.
@@ -82,7 +95,6 @@ The rule format and validator, the hash, the backtester, the twin test and verdi
 
 ## Roadmap
 
-- Hedera registration of the rule hash (#6), so the timestamp can be checked by anyone.
 - ENS names for registered rules (#7).
 - Uniswap v4 gate that only allows a strategy that passed (#8).
 - AI helper that turns an idea in plain words into a rule (#9).
