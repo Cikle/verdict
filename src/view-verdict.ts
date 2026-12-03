@@ -30,6 +30,14 @@ async function forwardResult(e: RegistryEntry, nowMs: number): Promise<RegistryR
   };
 }
 
+/** No forward result: still running, or the window closed with fewer than MIN_FORWARD_TRADES trades. */
+export function pendingHtml(e: RegistryEntry, nowMs: number): string {
+  if (nowMs > Date.parse(e.rule.window.end)) {
+    return `<p class="verdict">NOT ENOUGH TRADES</p><p class="explain">The window has closed with fewer than ${MIN_FORWARD_TRADES} trades. At least ${MIN_FORWARD_TRADES} are needed before a comparison means anything.</p>`;
+  }
+  return `<p class="verdict">Forward test running since ${esc(e.registered_at!.slice(0, 10))}, check back later</p>`;
+}
+
 function chainHtml(e: RegistryEntry): string {
   const h = e.hedera!;
   return (
@@ -48,7 +56,7 @@ async function entryHtml(e: RegistryEntry): Promise<string> {
     } catch (err) {
       running = errorList([(err as Error).message]);
     }
-    if (!r) running ||= `<p class="verdict">Forward test running since ${esc(e.registered_at!.slice(0, 10))}, check back later</p>`;
+    if (!r) running ||= pendingHtml(e, Date.now());
   }
   const head = `<h1>${esc(e.name)}${e.example ? ' <span class="tag">example</span>' : ""}</h1>`;
   const body =
@@ -86,9 +94,15 @@ async function wireChain(e: RegistryEntry, fetchFn: typeof fetch = fetch) {
       /* topic stays empty, the check reports a mismatch */
     }
     const c = await checkOnChain({ hash: e.hash, hedera: e.hedera! }, topic);
+    let when = "";
+    try {
+      when = consensusToIso(c.consensus_timestamp ?? "").replace("T", " ").slice(0, 19);
+    } catch {
+      if (c.state === "match") c.state = "error"; // an unreadable timestamp is never shown as a match
+    }
     o.innerHTML =
       c.state === "match"
-        ? `<p class="verdict pass">Match</p><p class="explain">The message on Hedera holds this hash. Consensus time: ${esc(consensusToIso(c.consensus_timestamp!).replace("T", " ").slice(0, 19))} UTC.</p>`
+        ? `<p class="verdict pass">Match</p><p class="explain">The message on Hedera holds this hash. Consensus time: ${esc(when)} UTC.</p>`
         : c.state === "mismatch"
           ? `<p class="verdict">No match</p><p class="explain">The message on Hedera does not hold this hash, or is not on the registry topic.</p>`
           : c.state === "not_found"

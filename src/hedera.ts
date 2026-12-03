@@ -50,6 +50,12 @@ export function forwardCheck(rule: Rule, nowMs: number): string | null {
   return Date.parse(rule.window.start) > nowMs ? null : "window.start must be after the registration time (forward test)";
 }
 
+/** Checks before a rule goes on chain (nowMs) and again before it is appended (consensus time). */
+export function registerCheck(rule: Rule, hash: string, list: { hash: string }[], atMs: number): string | null {
+  if (list.some((e) => e.hash === hash)) return "This rule hash is already in public/registry.json";
+  return forwardCheck(rule, atMs);
+}
+
 /** Ask the public mirror node for the message and compare it with the entry's hash and the known topic. */
 export async function checkOnChain(
   entry: { hash: string; hedera: HederaInfo },

@@ -4,7 +4,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { AccountId, Client, PrivateKey, TopicCreateTransaction, TopicMessageSubmitTransaction } from "@hashgraph/sdk";
 import { ruleHash } from "../src/hash";
-import { MIRROR, consensusToIso, encodeMessage, forwardCheck, isHederaInfo, type HederaInfo } from "../src/hedera";
+import { MIRROR, consensusToIso, encodeMessage, isHederaInfo, registerCheck, type HederaInfo } from "../src/hedera";
 import type { RegistryEntry } from "../src/registry";
 import { validateRule } from "../src/validate";
 
@@ -21,13 +21,12 @@ const parsed: unknown = JSON.parse(readFileSync(ruleFile!, "utf8"));
 const v = validateRule(parsed);
 if (!v.ok) fail(`Invalid rule:\n${v.errors.join("\n")}`);
 const rule = v.rule;
-const early = forwardCheck(rule, Date.now());
-if (early) fail(early);
-
 const hash = await ruleHash(rule);
+const REGISTRY = "public/registry.json";
+const early = registerCheck(rule, hash, JSON.parse(readFileSync(REGISTRY, "utf8")) as RegistryEntry[], Date.now());
+if (early) fail(early);
 const message = encodeMessage(hash);
 const HEDERA_JSON = "public/hedera.json";
-const REGISTRY = "public/registry.json";
 const saved = existsSync(HEDERA_JSON) ? (JSON.parse(readFileSync(HEDERA_JSON, "utf8")) as { topic_id?: string }) : {};
 
 if (dry) {
@@ -71,8 +70,12 @@ client.close();
 let consensus_timestamp = "";
 for (let i = 0; i < 10 && !consensus_timestamp; i++) {
   await new Promise((r) => setTimeout(r, 3000));
-  const res = await fetch(`${MIRROR}/api/v1/topics/${topic_id}/messages/${seq}`);
-  if (res.ok) consensus_timestamp = ((await res.json()) as { consensus_timestamp: string }).consensus_timestamp;
+  try {
+    const res = await fetch(`${MIRROR}/api/v1/topics/${topic_id}/messages/${seq}`);
+    if (res.ok) consensus_timestamp = ((await res.json()) as { consensus_timestamp: string }).consensus_timestamp;
+  } catch {
+    /* network error: retry */
+  }
 }
 if (!consensus_timestamp) fail(`Message #${seq} on topic ${topic_id} is not on the mirror node yet; add it to the registry by hand.`);
 
@@ -80,6 +83,8 @@ const hedera: HederaInfo = { topic_id, seq, consensus_timestamp };
 if (!isHederaInfo(hedera)) fail("The mirror node returned an unexpected timestamp.");
 const entry: RegistryEntry = { name: name!, hash, registered_at: consensusToIso(consensus_timestamp), example: false, hedera, rule };
 const list = JSON.parse(readFileSync(REGISTRY, "utf8")) as RegistryEntry[];
+const late = registerCheck(rule, hash, list, Date.parse(entry.registered_at!));
+if (late) fail(`Message #${seq} on topic ${topic_id} was submitted, but the rule cannot be registered: ${late}. Not added to the registry.`);
 list.push(entry);
 writeFileSync(REGISTRY, JSON.stringify(list, null, 2) + "\n");
 console.log(`registered ${hash.slice(0, 12)} at ${entry.registered_at}`);

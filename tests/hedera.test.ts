@@ -1,9 +1,10 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { EXAMPLES } from "../src/examples";
-import { checkOnChain, consensusToIso, decodeMessage, encodeMessage, forwardCheck, type HederaInfo } from "../src/hedera";
+import { checkOnChain, consensusToIso, decodeMessage, encodeMessage, forwardCheck, registerCheck, type HederaInfo } from "../src/hedera";
 import { loadRegistry, type RegistryEntry } from "../src/registry";
 import { validateRule } from "../src/validate";
+import { pendingHtml } from "../src/view-verdict";
 
 const HASH = "a".repeat(64);
 const TOPIC = "0.0.1234";
@@ -76,6 +77,30 @@ describe("registry loading with the hedera field", () => {
       { ...reg, registered_at: "2026-12-04T10:00:00.000Z" },
     ];
     expect(await load(bad)).toEqual([]);
+  });
+});
+
+describe("registerCheck", () => {
+  const v = validateRule({ ...EXAMPLES.btc1d, window: { start: "2026-12-05T00:00:00Z", end: "2030-01-01T00:00:00Z" } });
+  if (!v.ok) throw new Error("bad test rule");
+  it("refuses a hash already registered", () => {
+    expect(registerCheck(v.rule, HASH, [{ hash: HASH }], 0)).toMatch(/already/);
+    expect(registerCheck(v.rule, HASH, [], 0)).toBeNull();
+  });
+  it("refuses when consensus came after window.start", () => {
+    expect(registerCheck(v.rule, HASH, [], Date.parse("2026-12-05T00:00:01Z"))).toMatch(/forward test/);
+  });
+});
+
+describe("pendingHtml", () => {
+  const r = validateRule({ ...EXAMPLES.btc1d, window: { start: "2026-12-05T00:00:00Z", end: "2027-01-01T00:00:00Z" } });
+  if (!r.ok) throw new Error("bad test rule");
+  const e: RegistryEntry = { name: "r", hash: HASH, registered_at: "2026-12-04T10:00:00.000Z", hedera, rule: r.rule };
+  it("says running before the window ends", () => {
+    expect(pendingHtml(e, Date.parse("2026-12-10T00:00:00Z"))).toMatch(/check back later/);
+  });
+  it("says NOT ENOUGH TRADES after the window ends", () => {
+    expect(pendingHtml(e, Date.parse("2027-01-02T00:00:00Z"))).toMatch(/NOT ENOUGH TRADES/);
   });
 });
 
