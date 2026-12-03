@@ -29,18 +29,26 @@ function shuffle<T>(a: T[], rng: Rng): T[] {
   return a;
 }
 
+/** First bar a real trade could be filled at: every entry block needs its history first.
+ *  Decision bars are n-1 (SMA) or n (RSI, breakout, % change); the fill is one bar later. */
+export function firstEntryBar(rule: Rule): number {
+  let first = 1;
+  for (const b of rule.entry) first = Math.max(first, b.type === "price_vs_sma" ? b.n : b.type === "hold_bars" ? 1 : b.n + 1);
+  return first;
+}
+
 /** One twin's total return: the real holding lengths, shuffled, at random start bars.
  *  Trades never overlap and (like real ones) are at least one bar apart.
- *  Trade slots live in bars 1..n-1; the last trade may end at n (sold at the last close). */
-export function twinReturn(k: Candle[], holds: number[], feeBps: number, rng: Rng): number {
+ *  Trade slots live in bars firstBar..n-1; the last trade may end at n (sold at the last close). */
+export function twinReturn(k: Candle[], holds: number[], feeBps: number, rng: Rng, firstBar = 1): number {
   const n = holds.length;
   if (n === 0) return 0;
   const order = shuffle(holds.slice(), rng);
-  const slack = k.length - 1 - holds.reduce((s, h) => s + h, 0) - (n - 1);
+  const slack = k.length - firstBar - holds.reduce((s, h) => s + h, 0) - (n - 1);
   const offs: number[] = [];
   for (let i = 0; i < n; i++) offs.push(Math.floor(rng() * (slack + 1)));
   offs.sort((a, b) => a - b);
-  let cursor = 1;
+  let cursor = firstBar;
   const rets: number[] = [];
   for (let i = 0; i < n; i++) {
     const start = cursor + offs[i]!;
@@ -66,7 +74,8 @@ export function runVerdict(rule: Rule, k: Candle[], hash: string, nTwins = N_TWI
   const seed = seedFromHash(hash);
   const rng = mulberry32(seed);
   const holds = real.trades.map((t) => t.exitIdx - t.entryIdx);
-  const twins = Array.from({ length: nTwins }, () => twinReturn(k, holds, rule.fee_bps, rng)).sort((a, b) => a - b);
+  const first = firstEntryBar(rule);
+  const twins = Array.from({ length: nTwins }, () => twinReturn(k, holds, rule.fee_bps, rng, first)).sort((a, b) => a - b);
   let beaten = 0;
   for (const t of twins) if (t < real.totalReturn) beaten++; // a tie is not a win
   const percentile = beaten / nTwins;
