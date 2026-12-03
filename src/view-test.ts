@@ -131,9 +131,9 @@ export function renderTest(app: HTMLElement) {
     <p class="lead">Describe a long-only trading rule. Verdict tests it on real candles, then runs 1,000 random twins
     that trade just as often and stay in the market just as long. A rule has to beat 95% of them to count as more than luck.</p>
     <ol class="steps">
-      <li><b>01</b>Write a rule.</li>
-      <li><b>02</b>Freeze it.</li>
-      <li><b>03</b>Face 1,000 random twins.</li>
+      <li>Write a rule.</li>
+      <li>Freeze it.</li>
+      <li>Face 1,000 random twins.</li>
     </ol>
     <div class="try">
       <button id="try" type="button" class="primary">Try an example</button>

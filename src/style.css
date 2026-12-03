@@ -42,10 +42,8 @@ nav a[aria-current] { color: var(--ink); border-bottom-color: var(--accent); }
 a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset: 3px; }
 h1 { font: 400 clamp(36px, 6vw, 56px)/1.02 var(--display); letter-spacing: -0.015em; margin: 0 0 14px; overflow-wrap: anywhere; }
 h2 {
-  font: 500 11.5px/1 var(--mono);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--muted);
+  font: 600 16px/1.3 var(--text);
+  color: var(--ink);
   margin: 36px 0 4px;
   padding-top: 18px;
   border-top: 1px solid var(--line);
@@ -58,7 +56,6 @@ h2 {
 .steps { list-style: none; margin: 28px 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .steps li { padding: 16px 16px 16px 0; font-size: 17px; }
 .steps li + li { padding-left: 16px; border-left: 1px solid var(--line); }
-.steps b { display: block; font: 500 12px var(--mono); color: var(--faint); margin-bottom: 6px; font-weight: 400; }
 .try { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 20px; }
 .try button { margin: 0; }
 .try p { margin: 0; color: var(--faint); font-size: 13px; }
@@ -222,7 +219,6 @@ table.list thead th:last-child { text-align: right; padding-right: 0; }
   .steps { grid-template-columns: 1fr; }
   .steps li, .steps li + li { padding: 12px 0; border-left: 0; }
   .steps li + li { border-top: 1px solid var(--line); }
-  .steps b { display: inline-block; width: 32px; margin: 0; }
   .panel { padding: 4px 16px 20px; margin-left: -4px; margin-right: -4px; }
   .row, .block, .add { grid-template-columns: 1fr; }
   .stamp { padding: 26px 20px 22px; }
