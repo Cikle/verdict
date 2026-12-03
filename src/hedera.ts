@@ -63,7 +63,8 @@ export async function checkOnChain(
     const m = (await res.json()) as { message?: string; topic_id?: string; consensus_timestamp?: string };
     if (typeof m.message !== "string") return { state: "error" };
     const hash = decodeMessage(atob(m.message));
-    const ok = hash === entry.hash && m.topic_id === topicId && entry.hedera.topic_id === topicId;
+    const ts = entry.hedera.consensus_timestamp;
+    const ok = hash === entry.hash && m.topic_id === topicId && entry.hedera.topic_id === topicId && /^\d+\.\d+$/.test(ts) && m.consensus_timestamp === ts;
     return { state: ok ? "match" : "mismatch", consensus_timestamp: m.consensus_timestamp };
   } catch {
     return { state: "error" };

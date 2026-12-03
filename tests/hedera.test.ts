@@ -39,6 +39,14 @@ describe("checkOnChain", () => {
     expect((await checkOnChain(entry, TOPIC, msg(HASH, "0.0.999"))).state).toBe("mismatch");
     expect((await checkOnChain(entry, "0.0.999", msg(HASH))).state).toBe("mismatch");
   });
+  it("flags a different consensus timestamp", async () => {
+    const other = reply(200, { message: b64(encodeMessage(HASH)), topic_id: TOPIC, consensus_timestamp: "1767225601.000000000" });
+    expect((await checkOnChain(entry, TOPIC, other)).state).toBe("mismatch");
+    const noTs = reply(200, { message: b64(encodeMessage(HASH)), topic_id: TOPIC });
+    expect((await checkOnChain(entry, TOPIC, noTs)).state).toBe("mismatch");
+    const bad = { hash: HASH, hedera: { ...hedera, consensus_timestamp: "junk" } };
+    expect((await checkOnChain(bad, TOPIC, reply(200, { message: b64(encodeMessage(HASH)), topic_id: TOPIC, consensus_timestamp: "junk" }))).state).toBe("mismatch");
+  });
   it("reports 404 and failures", async () => {
     expect((await checkOnChain(entry, TOPIC, reply(404, {}))).state).toBe("not_found");
     expect((await checkOnChain(entry, TOPIC, reply(500, {}))).state).toBe("error");
@@ -53,7 +61,7 @@ describe("registry loading with the hedera field", () => {
   const example = JSON.parse(readFileSync("public/registry.json", "utf8"))[0] as RegistryEntry;
   const rule = validateRule({ ...EXAMPLES.btc1d, window: { start: "2027-01-01T00:00:00Z", end: "2027-07-01T00:00:00Z" } });
   if (!rule.ok) throw new Error("bad test rule");
-  const reg: RegistryEntry = { name: "r", hash: HASH, registered_at: "2026-12-04T10:00:00.000Z", example: false, hedera, rule: rule.rule };
+  const reg: RegistryEntry = { name: "r", hash: HASH, registered_at: consensusToIso(hedera.consensus_timestamp), example: false, hedera, rule: rule.rule };
   const load = (list: unknown[]) => loadRegistry((async () => ({ ok: true, status: 200, json: async () => list }) as Response) as typeof fetch);
 
   it("accepts a registered entry without a stored result", async () => {
@@ -65,6 +73,7 @@ describe("registry loading with the hedera field", () => {
       { ...reg, hedera: { ...hedera, seq: 0 } },
       { ...reg, hedera: { topic_id: TOPIC } },
       { ...reg, registered_at: null },
+      { ...reg, registered_at: "2026-12-04T10:00:00.000Z" },
     ];
     expect(await load(bad)).toEqual([]);
   });

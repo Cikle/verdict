@@ -1,4 +1,4 @@
-import { isHederaInfo, type HederaInfo } from "./hedera";
+import { consensusToIso, isHederaInfo, type HederaInfo } from "./hedera";
 import { HASH_RE, ruleHash } from "./hash";
 import type { Rule } from "./rule";
 import type { VerdictLabel } from "./twins";
@@ -39,7 +39,7 @@ export async function loadRegistry(fetchFn: typeof fetch = fetch): Promise<Regis
       typeof e.hash === "string" &&
       HASH_RE.test(e.hash) &&
       validateRule(e.rule).ok &&
-      (e.hedera === undefined ? VERDICTS.includes(e.result?.verdict as string) : isHederaInfo(e.hedera) && typeof e.registered_at === "string"),
+      (e.hedera === undefined ? VERDICTS.includes(e.result?.verdict as string) : isHederaInfo(e.hedera) && e.registered_at === consensusToIso(e.hedera.consensus_timestamp)),
   );
 }
 
