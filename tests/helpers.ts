@@ -1,3 +1,9 @@
+import { readFileSync } from "node:fs";
+import { fromFixture } from "../src/data";
+
+export const loadFixture = (name: string) =>
+  fromFixture(JSON.parse(readFileSync(`fixtures/${name}.json`, "utf8")));
+
 export const good = {
   v: 1,
   asset: "BTCUSDT",
