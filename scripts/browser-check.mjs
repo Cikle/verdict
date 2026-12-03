@@ -13,6 +13,14 @@ await page.goto(url);
 await page.click("#run");
 await page.waitForSelector(".verdict", { timeout: 60000 });
 console.log("live:", (await page.textContent(".verdict")) + " | " + (await page.textContent(".explain")));
+const m = await page.evaluate(() => {
+  const v = document.querySelector(".verdict").getBoundingClientRect();
+  const t = document.querySelector("svg text");
+  const s = t.getBoundingClientRect();
+  const clipped = [...document.querySelectorAll("select")].filter((x) => x.scrollWidth > x.clientWidth).length;
+  return { verdictRight: v.right, vw: innerWidth, axisPx: s.height, svgFont: getComputedStyle(t).fontSize, svgW: t.ownerSVGElement.getBoundingClientRect().width, clipped };
+});
+console.log("layout:", JSON.stringify(m), "axis px ~", (parseFloat(m.svgFont) * m.svgW) / 640);
 await page.screenshot({ path: "shot-live.png", fullPage: true });
 
 await page.goto(url + "#/registry");

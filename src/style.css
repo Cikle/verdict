@@ -59,7 +59,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 #out:not(:empty), #verify-out:not(:empty) { margin-top: 32px; border-top: 1px solid var(--ink); padding-top: 8px; }
 .sentence { margin: 0 0 8px; }
 .hash { font: 13px ui-monospace, Menlo, Consolas, monospace; color: var(--muted); overflow-wrap: anywhere; margin: 0 0 16px; }
-.verdict { font-size: 32px; line-height: 1.15; font-weight: 700; margin: 8px 0 4px; }
+.verdict { font-size: clamp(22px, 7vw, 32px); line-height: 1.15; font-weight: 700; margin: 8px 0 4px; overflow-wrap: anywhere; }
 .verdict.pass { color: var(--accent); }
 .explain { font-size: 18px; margin: 0 0 16px; }
 .err { margin: 0; padding-left: 20px; color: #b00020; }
@@ -71,6 +71,8 @@ table.kv td { font-variant-numeric: tabular-nums; }
 table.list { font-size: 14px; }
 table.list thead th { border-bottom: 1px solid var(--ink); font-size: 13px; }
 @media (max-width: 640px) {
+  .row, .block, .add { grid-template-columns: 1fr; }
+  svg text { font-size: 21px; } /* the 640-wide viewBox shrinks to ~0.56 on a phone */
   table.list thead { display: none; }
   table.list tr { display: block; padding: 8px 0; border-bottom: 1px solid var(--ink); }
   table.list td { display: block; border: 0; padding: 2px 0; }
