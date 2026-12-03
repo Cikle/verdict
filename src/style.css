@@ -185,6 +185,7 @@ h1 .tag { position: relative; top: -0.4em; }
 .chip > a:hover { color: var(--accent); }
 .chip .copy { margin: 0; padding: 4px 9px; border: 0; border-left: 1px solid var(--line-2); border-radius: 0; font: 12px var(--mono); color: var(--accent); }
 .chip .copy:hover { background: #ffffff0a; }
+.chip > a:focus-visible, .chip .copy:focus-visible { outline-offset: -2px; } /* .chip clips outside rings */
 .hashfull { font: 13px var(--mono); color: var(--muted); overflow-wrap: anywhere; margin: 10px 0 0; }
 
 /* Histogram */
