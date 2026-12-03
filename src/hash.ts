@@ -1,3 +1,5 @@
+export const HASH_RE = /^[0-9a-f]{64}$/;
+
 // Canonical JSON: keys sorted at every level, no whitespace.
 export function canonicalJson(x: unknown): string {
   if (Array.isArray(x)) return `[${x.map(canonicalJson).join(",")}]`;

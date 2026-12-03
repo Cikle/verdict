@@ -1,4 +1,5 @@
-import { ruleHash } from "./hash";
+import { isHederaInfo, type HederaInfo } from "./hedera";
+import { HASH_RE, ruleHash } from "./hash";
 import type { Rule } from "./rule";
 import type { VerdictLabel } from "./twins";
 import { validateRule } from "./validate";
@@ -18,11 +19,12 @@ export interface RegistryEntry {
   hash: string; // full SHA-256 of the canonical rule JSON
   registered_at: string | null; // ISO time of the registration; null for examples
   example?: boolean;
+  hedera?: HederaInfo; // pre-registration on Hedera testnet; absent for examples
   rule: Rule;
-  result: RegistryResult;
+  result?: RegistryResult; // examples only; a registered rule gets its result from the forward test
 }
 
-export const HASH_RE = /^[0-9a-f]{64}$/;
+export { HASH_RE };
 const VERDICTS: string[] = ["PASS", "FAIL", "INDISTINGUISHABLE FROM LUCK", "NOT ENOUGH TRADES"];
 
 export async function loadRegistry(fetchFn: typeof fetch = fetch): Promise<RegistryEntry[]> {
@@ -36,8 +38,8 @@ export async function loadRegistry(fetchFn: typeof fetch = fetch): Promise<Regis
       typeof e.name === "string" &&
       typeof e.hash === "string" &&
       HASH_RE.test(e.hash) &&
-      VERDICTS.includes(e.result?.verdict) &&
-      validateRule(e.rule).ok,
+      validateRule(e.rule).ok &&
+      (e.hedera === undefined ? VERDICTS.includes(e.result?.verdict as string) : isHederaInfo(e.hedera) && typeof e.registered_at === "string"),
   );
 }
 
