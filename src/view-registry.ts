@@ -3,7 +3,8 @@ import { esc, shortHash } from "./format";
 import { loadRegistry, type RegistryEntry } from "./registry";
 
 export const windowText = (e: RegistryEntry) => `${e.rule.window.start.slice(0, 10)} to ${e.rule.window.end.slice(0, 10)}`;
-export const registeredText = (e: RegistryEntry) => (e.registered_at ? e.registered_at.replace("T", " ").slice(0, 16) + " UTC" : "not registered");
+export const registeredText = (e: RegistryEntry) => (e.registered_at ? e.registered_at.replace("T", " ").slice(0, 16) + " UTC" : "example");
+const verdictCell = (e: RegistryEntry) => (e.result ? e.result.verdict : "forward test, open to see");
 
 export function registryTable(list: RegistryEntry[]): string {
   if (list.length === 0) return "<p>No rules are registered yet.</p>";
@@ -16,12 +17,12 @@ export function registryTable(list: RegistryEntry[]): string {
         `<td data-label="Hash"><a href="#/v/${esc(e.hash)}">${esc(shortHash(e.hash))}</a></td>` +
         `<td data-label="Registered">${esc(registeredText(e))}</td>` +
         `<td data-label="Window">${esc(windowText(e))}</td>` +
-        `<td data-label="Verdict"><strong>${esc(e.result.verdict)}</strong></td>` +
+        `<td data-label="Verdict"><strong>${esc(verdictCell(e))}</strong></td>` +
         `</tr>`,
     )
     .join("");
   return (
-    `<table class="list"><thead><tr><th>Name</th><th>Rule</th><th>Hash</th><th>Registered</th><th>Window</th><th>Verdict</th></tr></thead>` +
+    `<table class="list"><thead><tr><th>Name</th><th>Rule</th><th>Hash</th><th>Registered at</th><th>Window</th><th>Verdict</th></tr></thead>` +
     `<tbody>${rows}</tbody></table>`
   );
 }

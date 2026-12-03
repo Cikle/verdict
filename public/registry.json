@@ -124,5 +124,40 @@
       "trades": 85,
       "twins": 1000
     }
+  },
+  {
+    "name": "BTC 1h trend (forward test, Dec 2026)",
+    "hash": "2b56d5431ba524de7fb9545b116f43a13543819e46bbd93f0b6197a34b9e7846",
+    "registered_at": "2026-12-03T22:52:03.439Z",
+    "example": false,
+    "hedera": {
+      "topic_id": "0.0.11720065",
+      "seq": 1,
+      "consensus_timestamp": "1796338323.439519104"
+    },
+    "rule": {
+      "v": 1,
+      "asset": "BTCUSDT",
+      "timeframe": "1h",
+      "window": {
+        "start": "2026-12-04T00:00:00Z",
+        "end": "2027-01-04T00:00:00Z"
+      },
+      "fee_bps": 10,
+      "entry": [
+        {
+          "type": "price_vs_sma",
+          "n": 50,
+          "side": "above"
+        }
+      ],
+      "exit": [
+        {
+          "type": "price_vs_sma",
+          "n": 50,
+          "side": "below"
+        }
+      ]
+    }
   }
 ]
