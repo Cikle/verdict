@@ -230,7 +230,7 @@ table.list thead th:last-child { text-align: right; padding-right: 0; }
   .stamp .verdict.long { font-size: clamp(24px, 7.4vw, 44px); }
   .explain { font-size: 16px; }
   .facts { grid-template-columns: 1fr; }
-  .hist text { font-size: 20px; } /* the 640-wide viewBox shrinks to ~0.55 on a phone */
+  .hist text { font-size: 28px; stroke-width: 8px; } /* the 640-wide viewBox shrinks to ~0.56 on a phone: ~16px */
   table.list thead { display: none; }
   table.list tr { display: block; padding: 12px 0; border-bottom: 1px solid var(--line); }
   table.list td, table.list td:last-child { display: block; border: 0; padding: 2px 0; text-align: left; }

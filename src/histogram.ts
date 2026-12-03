@@ -1,8 +1,9 @@
 const W = 640;
-const H = 300;
-const PAD = { l: 8, r: 8, t: 84, b: 34 };
+const H = 330;
+// Rows and margins fit the phone label size (28 viewBox units, ~16px at 390 px wide).
+const PAD = { l: 8, r: 8, t: 112, b: 44 };
 const BINS = 60;
-const ROW = [20, 44, 68]; // label rows: your rule, 95% bar, median
+const ROW = [26, 60, 94]; // label rows: your rule, 95% bar, median
 
 const pct = (x: number) => `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x * 100).toFixed(0)}%`;
 
@@ -32,7 +33,7 @@ export function histogramSvg(twins: number[], real: number): string {
 
   const mark = (v: number, row: number, cls: string, label: string, stroke: string, extra: string) => {
     const mx = x(v);
-    const end = mx > W * 0.62;
+    const end = mx > W * 0.55;
     const tx = (mx + (end ? -7 : 7)).toFixed(1);
     return (
       `<line class="${cls}" x1="${mx.toFixed(1)}" x2="${mx.toFixed(1)}" y1="${ROW[row]! - 12}" y2="${base}" stroke="${stroke}" ${extra}/>` +
@@ -40,7 +41,7 @@ export function histogramSvg(twins: number[], real: number): string {
     );
   };
 
-  const ticks = [lo, hi, ...(lo < 0 && hi > 0 && x(0) - PAD.l > 70 && W - PAD.r - x(0) > 70 ? [0] : [])];
+  const ticks = [lo, hi, ...(lo < 0 && hi > 0 && x(0) - PAD.l > 110 && W - PAD.r - x(0) > 110 ? [0] : [])];
   const tickText = ticks
     .map((v) => {
       const a = v === lo ? "start" : v === hi ? "end" : "middle";
