@@ -1,0 +1,65 @@
+# Demo script (3 minutes)
+
+Numbers below come from running these exact rules through the code on the saved BTC daily candles (2022-01-01 to 2024-12-31, the same Binance data a live download returns). The verdict is seeded from the rule hash, so it comes out the same every time.
+
+## Rule A: ends INDISTINGUISHABLE FROM LUCK
+
+```json
+{
+  "v": 1,
+  "asset": "BTCUSDT",
+  "timeframe": "1d",
+  "window": { "start": "2022-01-01T00:00:00Z", "end": "2025-01-01T00:00:00Z" },
+  "fee_bps": 10,
+  "entry": [{ "type": "price_vs_sma", "n": 50, "side": "above" }],
+  "exit": [{ "type": "price_vs_sma", "n": 50, "side": "below" }]
+}
+```
+
+Result: INDISTINGUISHABLE FROM LUCK. 26 trades, rule return about +132% against about +102% for buy and hold, but it beat only 80% of the 1,000 twins (95% needed).
+
+## Rule B: ends differently (FAIL)
+
+Same as rule A with 20 in place of 50 in both blocks (`"n": 20`).
+
+Result: FAIL. 62 trades, rule return about +34%, beat only 43% of twins and ended below the median twin.
+
+## 1. The problem (20 s)
+
+Open the site on "Test a rule". Say: "Anyone can show you a backtest that looks great. If you try enough rules on the same price history, some will win by luck, and the chart can't tell you which. Verdict asks one question: does this rule beat random trading that behaves the same way?"
+
+## 2. Write a rule (40 s)
+
+1. Under "Candles", pick "Saved samples" (or leave "Live from Binance" if the network is good).
+2. Set Asset BTCUSDT, Candle size 1d, From 2022-01-01 (change it from the 2023 default), "To (not included)" 2025-01-01.
+3. The "Price vs moving average" blocks already default to the right values: under "Buy when all of these are true", "Close is" above with "Average length (bars)" 50; under "Sell when any of these is true", below with 50.
+4. Point at the Rule JSON box: "The builder writes this JSON. It is the rule, exactly. Paste your own and the builder follows." (Or paste rule A in directly.)
+5. Say: "Long only, fees on both sides, signals read at the close and filled at the next open, so the rule never sees the bar it trades on."
+
+## 3. Run and verdict (60 s)
+
+1. Click "Run verdict".
+2. Read the big label: INDISTINGUISHABLE FROM LUCK. Say: "The rule made about 132% and buy and hold made 102%. That looks like a win."
+3. Point at the histogram: "These are 1,000 random twins: same number of trades, same holding lengths, random timing. The marked line is the real rule. It beat 80% of them. To count as more than luck it needs 95%."
+4. Say: "The verdict is seeded by the rule's hash, so anyone running this rule gets the same answer."
+5. Optional contrast: change both 50s to 20, click Run. FAIL, beats 43% of twins.
+
+## 4. Verify box and registry (40 s)
+
+1. Open "Registry" and then "Example: BTC trend with momentum" (hash starts `7c5f2ae7`).
+2. Say: "Every rule is frozen by its hash before it is tested, so nobody can quietly swap the rule afterwards."
+3. In the Verify box on that page, paste the rule JSON shown on the page and click Verify. It confirms the rule matches the hash. Then change one number and click Verify again: it says "No match" and shows the different hash.
+4. Say: "Spacing and key order don't matter. Any real change does."
+
+## 5. What's next (20 s)
+
+Say: "Next, the hash gets registered on Hedera so the timestamp can't be argued with, rules get ENS names, a Uniswap v4 gate can allow only strategies that passed, and an AI helper turns an idea in plain words into a rule."
+
+## Pre-demo checklist
+
+- Browser: a current Chrome or Firefox, zoom 100%, one tab, window wide enough to show the histogram.
+- URL: the live link in README.md (or `npm run dev` and `http://localhost:5173/`). Open `#/registry` once to confirm the three examples load.
+- Network: check the connection. For live mode, click Run once beforehand and see a verdict appear within a few seconds.
+- Fallback if Binance is down or slow: set "Candles" to "Saved samples (works offline)". The saved BTC 1d sample covers the demo window, and the numbers are the same as above.
+- Keep rule A and rule B in a text file to paste if the builder misbehaves.
+- Close other tabs and silence notifications.
