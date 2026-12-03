@@ -7,7 +7,7 @@ type BlockType = Block["type"];
 export interface Draft {
   asset: string;
   timeframe: Timeframe;
-  start: string; // YYYY-MM-DD
+  start: string; // full ISO string as pasted; the date input edits only the first 10 chars
   end: string;
   fee_bps: number;
   max_hold: number | null;
@@ -46,8 +46,8 @@ export function defaultBlock(t: BlockType): Block {
 export const emptyDraft = (): Draft => ({
   asset: "BTCUSDT",
   timeframe: "1d",
-  start: "2023-01-01",
-  end: "2025-01-01",
+  start: "2023-01-01T00:00:00Z",
+  end: "2025-01-01T00:00:00Z",
   fee_bps: DEFAULT_FEE_BPS,
   max_hold: null,
   entry: [defaultBlock("price_vs_sma")],
@@ -59,7 +59,7 @@ export function draftToRule(d: Draft): object {
     v: 1,
     asset: d.asset,
     timeframe: d.timeframe,
-    window: { start: `${d.start}T00:00:00Z`, end: `${d.end}T00:00:00Z` },
+    window: { start: d.start, end: d.end },
     fee_bps: d.fee_bps,
     entry: d.entry,
     exit: d.exit,
@@ -67,11 +67,14 @@ export function draftToRule(d: Draft): object {
   };
 }
 
-export const ruleToDraft = (r: Rule): Draft => ({
+/** Set the date part of an ISO string, keeping its original time of day. */
+export const withDate = (iso: string, date: string) => date + iso.slice(10);
+
+export const ruleToDraft =(r: Rule): Draft => ({
   asset: r.asset,
   timeframe: r.timeframe,
-  start: r.window.start.slice(0, 10),
-  end: r.window.end.slice(0, 10),
+  start: r.window.start,
+  end: r.window.end,
   fee_bps: r.fee_bps,
   max_hold: r.max_hold_bars ?? null,
   entry: structuredClone(r.entry),

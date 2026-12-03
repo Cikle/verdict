@@ -13,7 +13,7 @@ export function registryTable(list: RegistryEntry[]): string {
         `<tr>` +
         `<td data-label="Name">${esc(e.name)}${e.example ? ' <span class="tag">example</span>' : ""}</td>` +
         `<td data-label="Rule">${esc(describe(e.rule))}</td>` +
-        `<td data-label="Hash"><a href="#/v/${esc(e.hash)}">${shortHash(e.hash)}</a></td>` +
+        `<td data-label="Hash"><a href="#/v/${esc(e.hash)}">${esc(shortHash(e.hash))}</a></td>` +
         `<td data-label="Registered">${esc(registeredText(e))}</td>` +
         `<td data-label="Window">${esc(windowText(e))}</td>` +
         `<td data-label="Verdict"><strong>${esc(e.result.verdict)}</strong></td>` +

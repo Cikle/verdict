@@ -8,7 +8,7 @@ function entryHtml(e: RegistryEntry): string {
   const r = e.result;
   return (
     `<h1>${esc(e.name)}${e.example ? ' <span class="tag">example</span>' : ""}</h1>` +
-    `<p class="verdict${r.verdict === "PASS" ? " pass" : ""}">${r.verdict}</p>` +
+    `<p class="verdict${r.verdict === "PASS" ? " pass" : ""}">${esc(r.verdict)}</p>` +
     `<p class="explain">${esc(explain(r.verdict, r.percentile, r.trades, r.twins))}</p>` +
     `<p class="sentence">${esc(describe(e.rule))}</p>` +
     table([

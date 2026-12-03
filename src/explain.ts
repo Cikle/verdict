@@ -15,5 +15,7 @@ export function explain(verdict: VerdictLabel, percentile: number, nTrades: numb
       return `Beat ${wholePct(percentile)} of ${twins}. It needs 95% to count as more than luck.`;
     case "NOT ENOUGH TRADES":
       return `Only ${nTrades} trades. At least 5 are needed before a comparison means anything.`;
+    default:
+      return "";
   }
 }

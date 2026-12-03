@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { blockRow, defaultBlock, draftToRule, emptyDraft, ruleToDraft, typesFor } from "../src/builder";
+import { blockRow, defaultBlock, draftToRule, emptyDraft, ruleToDraft, typesFor, withDate } from "../src/builder";
 import { EXAMPLES } from "../src/examples";
 import { validateRule } from "../src/validate";
 
@@ -14,6 +14,15 @@ describe("builder", () => {
       if (!v.ok) throw new Error(v.errors.join());
       expect(draftToRule(ruleToDraft(v.rule))).toEqual(v.rule);
     }
+  });
+
+  it("a pasted time of day survives the builder, and editing the date keeps it", () => {
+    const v = validateRule({ ...EXAMPLES.btc1d, window: { start: "2024-01-01T12:00:00Z", end: "2024-06-01T00:00:00Z" } });
+    if (!v.ok) throw new Error(v.errors.join());
+    const d = ruleToDraft(v.rule);
+    expect(draftToRule(d)).toEqual(v.rule);
+    d.start = withDate(d.start, "2024-02-02");
+    expect((draftToRule(d) as { window: { start: string } }).window.start).toBe("2024-02-02T12:00:00Z");
   });
 
   it("every default block validates in the list it is offered for", () => {

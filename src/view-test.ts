@@ -2,7 +2,7 @@ import btc1d from "../fixtures/btcusdt-1d-2022-2024.json";
 import eth4h from "../fixtures/ethusdt-4h-2024h1.json";
 import btc1h from "../fixtures/btcusdt-1h-2024h2.json";
 import {
-  assetOptions, blockList, defaultBlock, draftToRule, emptyDraft, ruleToDraft, timeframeOptions,
+  assetOptions, blockList, defaultBlock, draftToRule, emptyDraft, ruleToDraft, timeframeOptions, withDate,
   type Draft, type ListName,
 } from "./builder";
 import { fetchCandles, fromFixture, sliceWindow, type Candle } from "./data";
@@ -99,8 +99,8 @@ function drawBlocks() {
 function drawInputs() {
   $<HTMLSelectElement>("asset").innerHTML = assetOptions(draft.asset);
   $<HTMLSelectElement>("timeframe").innerHTML = timeframeOptions(draft.timeframe);
-  $<HTMLInputElement>("start").value = draft.start;
-  $<HTMLInputElement>("end").value = draft.end;
+  $<HTMLInputElement>("start").value = draft.start.slice(0, 10);
+  $<HTMLInputElement>("end").value = draft.end.slice(0, 10);
   $<HTMLInputElement>("fee").value = String(draft.fee_bps);
   $<HTMLInputElement>("maxhold").value = draft.max_hold === null ? "" : String(draft.max_hold);
   $<HTMLSelectElement>("source").value = saved ? "saved" : "live";
@@ -146,8 +146,8 @@ export function renderTest(app: HTMLElement) {
   const field = (id: string, apply: () => void) => $(id).addEventListener("input", () => { apply(); writeJson(); });
   field("asset", () => (draft.asset = $<HTMLSelectElement>("asset").value));
   field("timeframe", () => (draft.timeframe = $<HTMLSelectElement>("timeframe").value as Timeframe));
-  field("start", () => (draft.start = $<HTMLInputElement>("start").value));
-  field("end", () => (draft.end = $<HTMLInputElement>("end").value));
+  field("start", () => (draft.start = withDate(draft.start, $<HTMLInputElement>("start").value)));
+  field("end", () => (draft.end = withDate(draft.end, $<HTMLInputElement>("end").value)));
   field("fee", () => (draft.fee_bps = num("fee")));
   field("maxhold", () => (draft.max_hold = $<HTMLInputElement>("maxhold").value === "" ? null : num("maxhold")));
   $("source").addEventListener("input", () => (saved = $<HTMLSelectElement>("source").value === "saved"));

@@ -23,13 +23,16 @@ export interface RegistryEntry {
 }
 
 export const HASH_RE = /^[0-9a-f]{64}$/;
+const VERDICTS: string[] = ["PASS", "FAIL", "INDISTINGUISHABLE FROM LUCK", "NOT ENOUGH TRADES"];
 
 export async function loadRegistry(fetchFn: typeof fetch = fetch): Promise<RegistryEntry[]> {
   const res = await fetchFn("./registry.json");
   if (!res.ok) throw new Error(`Could not load the registry (HTTP ${res.status}).`);
   const list = (await res.json()) as unknown;
   if (!Array.isArray(list)) throw new Error("The registry file is not a list.");
-  return list as RegistryEntry[];
+  return (list as RegistryEntry[]).filter(
+    (e) => e && typeof e.hash === "string" && HASH_RE.test(e.hash) && VERDICTS.includes(e.result?.verdict),
+  );
 }
 
 export type VerifyResult =

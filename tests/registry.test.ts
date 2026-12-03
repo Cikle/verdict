@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { explain, wholePct } from "../src/explain";
+import { esc } from "../src/format";
 import { ruleHash } from "../src/hash";
 import { HASH_RE, loadRegistry, verifyRuleText, type RegistryEntry } from "../src/registry";
 import { EXAMPLES } from "../src/examples";
@@ -22,6 +23,18 @@ describe("registry file", () => {
     expect(await loadRegistry(ok)).toHaveLength(3);
     const bad = async () => ({ ok: true, status: 200, json: async () => ({}) }) as Response;
     await expect(loadRegistry(bad)).rejects.toThrow("not a list");
+  });
+
+  it("drops entries with a bad hash or an unknown verdict", async () => {
+    const evil = { ...entries[0]!, result: { ...entries[0]!.result, verdict: "<img src=x onerror=alert(1)>" } };
+    const badHash = { ...entries[0]!, hash: "<img src=x>" };
+    const f = async () => ({ ok: true, status: 200, json: async () => [evil, badHash, entries[1]] }) as Response;
+    expect(await loadRegistry(f)).toEqual([entries[1]]);
+  });
+
+  it("escaped text never contains a tag", () => {
+    expect(esc("<img src=x onerror=alert(1)>")).not.toContain("<img");
+    expect(explain("<b>" as never, 0.5, 10, 1000)).toBe("");
   });
 });
 
