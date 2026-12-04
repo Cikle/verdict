@@ -38,7 +38,9 @@ const skeleton = () =>
   `</tbody></table>`;
 
 const BOARD_HEAD = `<thead><tr><th>Rule</th><th>Trades</th><th>Return</th><th>Buy and hold</th><th>Days left</th><th>Verdict</th></tr></thead>`;
-const BOARD_NOTE = `<p class="muted">Forward tests run on candles after registration. A rule needs ${MIN_TRADES} trades before it gets a verdict.</p>`;
+const BOARD_HEAD_HTML =
+  `<h2>Live forward tests</h2><p class="lead">These rules are tested only on prices that came after their timestamp, so nobody could have fitted them to the past. ` +
+  `A rule gets its verdict once it has ${MIN_TRADES} trades.</p>`;
 
 export function boardHtml(rows: BoardRow[], errors: string[], nowMs: number): string {
   const body = rankBoard(rows)
@@ -58,10 +60,9 @@ export function boardHtml(rows: BoardRow[], errors: string[], nowMs: number): st
     })
     .join("");
   return (
-    `<h2>Live forward tests</h2>` +
+    BOARD_HEAD_HTML +
     (rows.length ? `<table class="list board">${BOARD_HEAD}<tbody>${body}</tbody></table>` : errors.length ? "" : `<p>No rule is in a forward test yet.</p>`) +
-    (errors.length ? errorList(errors) : "") +
-    BOARD_NOTE
+    (errors.length ? errorList(errors) : "")
   );
 }
 
@@ -78,18 +79,20 @@ async function fillBoard(slot: HTMLElement, list: RegistryEntry[]) {
 
 export async function renderRegistry(app: HTMLElement) {
   app.innerHTML =
-    `<h1>Registry</h1><p class="lead">Rules that were frozen with a hash before they were tested. Open one to see everything about it and to check a rule against its hash.</p>` +
-    `<div id="board" aria-live="polite"><h2>Live forward tests</h2><p class="muted">Loading the live candles…</p></div><div id="reg">${skeleton()}</div>` +
+    `<h1>Registry: rules locked in before testing</h1><p class="lead">Each rule here is locked by its hash, a fingerprint that changes if one character changes. ` +
+    `The live rules were also timestamped on Hedera before their test began, so nobody can tweak a rule after seeing its result. Click a hash to see that rule's proof.</p>` +
+    `<div id="board" aria-live="polite">${BOARD_HEAD_HTML}<p class="muted">Loading the live candles…</p></div>` +
+    `<h2>All rules</h2><p class="lead">Rules marked example were tested on past prices only. The others are in the live forward test above.</p><div id="reg">${skeleton()}</div>` +
     `<div class="gate-live" aria-live="polite"></div><div class="ens-live" aria-live="polite"></div>`;
   void fillGate(app.querySelector<HTMLElement>(".gate-live")!);
-  void fillEns(app.querySelector<HTMLElement>(".ens-live")!, GATE.ens, RULE_KEYS, "ENS name");
+  void fillEns(app.querySelector<HTMLElement>(".ens-live")!, GATE.ens, RULE_KEYS, "verdict.eth, the project's ENS name");
   const box = document.getElementById("reg")!;
   const board = document.getElementById("board")!; // looked up before any await: the user may leave the page
   try {
     const list = await registryOnce();
     box.innerHTML = registryTable(list);
     await fillBoard(board, list).catch((e) => {
-      board.innerHTML = `<h2>Live forward tests</h2>${errorList([(e as Error).message])}`;
+      board.innerHTML = `${BOARD_HEAD_HTML}${errorList([(e as Error).message])}`;
     });
   } catch (e) {
     box.innerHTML = `<ul class="err"><li>${esc((e as Error).message)}</li></ul>`;

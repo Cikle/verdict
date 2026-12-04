@@ -233,7 +233,7 @@ describe("live read (mocked RPC)", () => {
     expect(h).toContain('<a href="https://x.dev/#/v/1"');
     expect(h).not.toContain("<b>");
     expect(h).not.toContain("<code>empty</code>");
-    expect(h).toContain("resolved live from Sepolia");
+    expect(h).toContain("Read live from ENS on Sepolia");
     expect(ensHtml("a.verdict.eth", {})).toContain("no records yet");
     expect(ensHtml("a.verdict.eth", new Error("HTTP 429"))).toContain("HTTP 429");
   });

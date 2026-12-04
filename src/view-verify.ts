@@ -20,13 +20,13 @@ async function topicOf(file: string): Promise<string> {
 const when = (e: Logged) => consensusToIso(e.ts).replace("T", " ").slice(0, 16);
 
 const CLAIMS: { id: string; claim: string }[] = [
-  { id: "rules", claim: "Rules are registered on Hedera before they are tested." },
+  { id: "rules", claim: "Live rules are timestamped on Hedera before their test starts." },
   { id: "post", claim: "The agent posts every decision to Hedera." },
   { id: "swap", claim: "The agent swapped on SaucerSwap." },
   { id: "agent-ens", claim: "The agent has an ENS name with live records." },
   { id: "rule-ens", claim: "Rules get ENS names." },
-  { id: "erc", claim: "The agent has an ERC-8004 identity." },
-  { id: "gate", claim: "A Uniswap v4 hook refuses FAIL rules on-chain." },
+  { id: "erc", claim: "The agent is listed in ERC-8004, a public registry of AI agents." },
+  { id: "gate", claim: "A Uniswap v4 hook lets PASS wallets swap and refuses FAIL ones." },
 ];
 
 function wireLookup(form: HTMLFormElement, input: HTMLInputElement, out: HTMLElement) {
@@ -59,11 +59,12 @@ function wireLookup(form: HTMLFormElement, input: HTMLInputElement, out: HTMLEle
 
 export async function renderVerify(app: HTMLElement) {
   app.innerHTML =
-    `<h1>Verify</h1><p class="lead">Every claim Verdict makes, with the proof to open. Each proof is read live from Hedera and Sepolia when this page loads.</p>` +
+    `<h1>Verify: the proof behind every claim</h1><p class="lead">Each row is one thing Verdict says it does, with a link to the proof on a public block explorer ` +
+    `(HashScan for Hedera, Etherscan for Sepolia, Ethereum's test network). Every proof is read live when this page loads, not typed in by hand.</p>` +
     `<table class="kv gate"><tbody>` +
     CLAIMS.map((c) => `<tr><th scope="row">${esc(c.claim)}</th><td><div data-slot="${c.id}" aria-live="polite"><span class="loading">Reading...</span></div></td></tr>`).join("") +
     `</tbody></table>` +
-    `<h2>Look up a rule by name</h2><p class="lead">Type a rule's ENS name. Verdict resolves its <code>verdict.rule</code> record on Sepolia, checks that it fits the name, and finds the rule.</p>` +
+    `<h2>Look up a rule by name</h2><p class="lead">Type a rule's ENS name. Verdict reads the hash stored on that name (its <code>verdict.rule</code> record), checks that it fits the name, and finds the rule. Another agent would check a rule the same way.</p>` +
     `<form id="name-form"><label>ENS name<input id="name-in" value="${esc(ruleName(GATE.ensRuleHash))}" autocomplete="off" spellcheck="false" autocapitalize="off"></label>` +
     `<button type="submit" class="primary">Resolve</button></form><div id="name-out" aria-live="polite"></div>`;
   wireLookup(app.querySelector("#name-form")!, app.querySelector("#name-in")!, app.querySelector("#name-out")!);

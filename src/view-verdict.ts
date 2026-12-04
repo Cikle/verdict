@@ -112,7 +112,7 @@ function chainHtml(e: RegistryEntry): string {
   return (
     `<p class="sentence">Registered on Hedera testnet at ${esc(registeredText(e))} (topic ${esc(h.topic_id)}, message #${h.seq}). ` +
     `<a href="${esc(hashscanUrl(h))}" target="_blank" rel="noopener">See it on HashScan</a></p>` +
-    `<button id="chain" type="button">Check on Hedera</button><div id="chain-out" aria-live="polite"></div>`
+    `<button id="chain" type="button">Check on Hedera</button><p class="muted">Asks Hedera directly whether that message holds this rule's hash.</p><div id="chain-out" aria-live="polite"></div>`
   );
 }
 
@@ -120,7 +120,9 @@ function chainHtml(e: RegistryEntry): string {
 const isDemo = (e: RegistryEntry) => !e.hedera && !e.result && !e.example;
 
 function entryHtml(e: RegistryEntry): string {
-  const head = `<h1>${esc(e.name)}${e.example ? ' <span class="tag">example</span>' : ""}</h1>`;
+  const head =
+    `<h1>${esc(e.name)}${e.example ? ' <span class="tag">example</span>' : ""}</h1>` +
+    `<p class="lead">One rule and its proof: the result against luck, ${e.hedera ? "when it was timestamped on Hedera, its ENS name, " : ""}and the exact rule text, so anyone can check it was not changed after the test.</p>`;
   const verdict = e.hedera
     ? `<p class="loading">Running the forward test on candles since ${esc(e.registered_at!.slice(0, 10))}...</p>`
     : e.result
@@ -207,7 +209,7 @@ export async function renderVerdict(app: HTMLElement, hash: string, from?: strin
   }
   app.innerHTML =
     head.replace("</h1>", "</h1>" + resolved) +
-    `<h2>Verify</h2><p class="lead">Paste a rule's JSON. Verdict hashes it again and says whether it is the rule behind this hash. Spacing and key order do not matter.</p>` +
+    `<h2>Check a rule against this hash</h2><p class="lead">Paste a rule's JSON. Verdict hashes it again and says whether it is the rule behind this hash. Spacing and key order do not matter.</p>` +
     `<textarea id="verify-text" rows="10" spellcheck="false" aria-label="Rule JSON to verify"></textarea>` +
     `<button id="verify" type="button" class="primary">Verify</button>` +
     `<div id="verify-out" aria-live="polite"></div>`;
@@ -216,7 +218,7 @@ export async function renderVerdict(app: HTMLElement, hash: string, from?: strin
       wireChain(entry);
       void fillForward(entry, document.getElementById("fwd")!);
     }
-    void fillEns(document.getElementById("ens-name")!, ruleName(entry.hash), RULE_KEYS);
+    void fillEns(document.getElementById("ens-name")!, ruleName(entry.hash), RULE_KEYS, "ENS name");
   }
   document.getElementById("verify")!.addEventListener("click", async () => {
     const res = await verifyRuleText((document.getElementById("verify-text") as HTMLTextAreaElement).value, hash);

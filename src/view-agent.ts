@@ -184,6 +184,9 @@ const wait = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
 const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 const secs = (t0: number) => `${((performance.now() - t0) / 1000).toFixed(1)} s`;
 
+const GUARD_NOTE =
+  `Guardrails are hard limits in code that Claude cannot talk its way past: only PASS rules may buy, at most ${MAX_TRADE_HBAR} HBAR per trade and ${MAX_DAY_HBAR} per day, ${RESERVE_HBAR} HBAR always kept.`;
+
 const decisionLine = (d: Decision) =>
   `<p class="final"><strong>${d.action === "buy" ? `Would buy ${d.size} HBAR` : d.action === "sell" ? "Would sell the whole position" : d.approval ? `Holds: ${d.approval.size} HBAR waits for approval` : "Holds"}</strong></p>` +
   (d.guard ? `<p class="muted">Guardrail: ${esc(d.guard)}</p>` : "");
@@ -287,7 +290,7 @@ async function runAgent(t: Target, ol: HTMLElement, buttons: HTMLButtonElement[]
     );
 
     s = addStep(ol, "Guardrails in code");
-    s.done(`<ul></ul>`);
+    s.done(`<p class="muted">${GUARD_NOTE}</p><ul></ul>`);
     const ul = s.li.querySelector("ul")!;
     // The same list guard() checks, shown one line at a time in its order.
     for (const item of guardItems(r.raw, f, r.decision)) {
@@ -332,10 +335,11 @@ async function mountRun(box: HTMLElement) {
   box.innerHTML =
     `<label>Rule<select id="run-rule">${targets.map((t, i) => `<option value="${i}">${esc(t.name)}</option>`).join("")}</select></label>` +
     `<div class="try"><button id="run-go" type="button" class="primary">Run the agent</button><button id="run-force" type="button" disabled>Force a buy</button></div>` +
-    `<p class="muted">Test account: no position, ${TEST_ACCOUNT.balance_hbar} HBAR, nothing spent today.</p>` +
+    `<p class="muted">Pretend account: ${TEST_ACCOUNT.balance_hbar} HBAR, no coins held, nothing spent today. ` +
+    `Force a buy (after a run): pretend the AI wants to buy ${MAX_TRADE_HBAR} HBAR and watch the code check it. Nothing is sent.</p>` +
     `<ol class="run" id="run-steps" aria-live="polite"></ol>` +
     `<div id="force-out" aria-live="polite"></div>` +
-    `<p class="muted">Dry run: nothing is sent on-chain. The hourly agent makes the same call and trades on Hedera testnet; its decisions are in the log below.</p>`;
+    `<p class="muted">The real agent makes the same call every hour and trades on Hedera testnet. Its decisions are in the log below.</p>`;
   const go = document.getElementById("run-go") as HTMLButtonElement;
   const force = document.getElementById("run-force") as HTMLButtonElement;
   const pick = document.getElementById("run-rule") as HTMLSelectElement;
@@ -350,19 +354,23 @@ async function mountRun(box: HTMLElement) {
 
 export async function renderAgent(app: HTMLElement) {
   app.innerHTML =
-    `<h1>Agent</h1>` +
-    `<p class="lead">The Verdict agent trades only rules that earned a PASS. Every run it recomputes each rule's verdict, reads its signal on live Binance candles, and asks Claude what to do. ` +
-    `Code then enforces the limits: only PASS rules may buy, at most ${MAX_TRADE_HBAR} HBAR per trade (a larger buy waits for the owner's approval) and ${MAX_DAY_HBAR} HBAR per day, ${RESERVE_HBAR} HBAR always kept. ` +
-    `It swaps on SaucerSwap (Hedera testnet) and posts every decision to a Hedera topic. The decision log below is read live from that topic. ` +
-    `Other agents can ask Verdict through MCP at /api/mcp (list_rules, get_verdict, get_agent).</p>` +
-    `<section class="live"><h2>Run the agent now</h2><p class="lead">Pick a rule and watch each step the agent takes, from the candles to Claude's answer and the guardrails in code.</p>` +
+    `<h1>The trading agent</h1>` +
+    `<p class="lead">An AI agent that may trade only rules with a PASS. Every hour it checks each rule and asks Claude: buy, sell or hold? ` +
+    `Then plain code checks the answer against hard limits before anything is sent. ` +
+    `This page proves it: you can run it yourself, and its name, trades and every decision are read live from ENS and Hedera.</p>` +
+    `<section class="live"><h2>Run the agent now</h2><p class="lead">Pick a rule and watch every step: price data, the luck test, Claude's answer, the code checks. ` +
+    `It runs on a pretend account, so nothing is sent.</p>` +
     `<div id="run-box"><p class="loading">Loading the rules...</p></div></section>` +
     `<div id="agent-ens" aria-live="polite"></div>` +
     `<h2>Waiting for approval</h2>` +
+    `<p class="lead">A buy above ${MAX_TRADE_HBAR} HBAR is not sent. It waits here until the owner approves it by hand.</p>` +
     `<div id="approvals" aria-live="polite"><p class="loading">Looking for large orders on Hedera...</p></div>` +
     `<h2>Trades</h2>` +
+    `<p class="lead">Every swap the agent really made on SaucerSwap (Hedera testnet), each with a link to its transaction.</p>` +
     `<div id="trades" aria-live="polite"><p class="loading">Looking for the agent's trades on Hedera...</p></div>` +
     `<h2>Decision log</h2>` +
+    `<p class="lead">Every hour the agent writes what it decided and why to a Hedera topic (HCS: a public log nobody can edit or delete). ` +
+    `Most entries are holds: it buys only when a rule has a PASS and a buy signal at the same time.</p>` +
     `<div id="log" aria-live="polite"><p class="loading">Reading the decision log from Hedera...</p></div>`;
   void mountRun(document.getElementById("run-box")!);
   const box = document.getElementById("log")!;

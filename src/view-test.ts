@@ -129,7 +129,7 @@ async function run() {
       ]) +
       `<div class="about"><p class="sentence">${esc(describe(rule))}</p>` +
       `<p>Rule hash ${hashChip(hash, `#/v/${hash}`)}</p><p class="muted">Tested here, not registered anywhere.</p></div>` +
-      `</div><div class="robust-box"><button id="robust" type="button">Check robustness</button><div id="robust-out" aria-live="polite"></div></div>`,
+      `</div><div class="robust-box"><button id="robust" type="button">Check robustness</button><p class="muted">Runs the same rule on other coins and on a later period. A rule that only works once is probably luck.</p><div id="robust-out" aria-live="polite"></div></div>`,
     );
     const rb = $<HTMLButtonElement>("robust");
     rb.addEventListener("click", () => void checkRobustness(rule, $("robust-out"), rb));
@@ -254,18 +254,33 @@ function drawInputs() {
 
 export function renderTest(app: HTMLElement) {
   app.innerHTML = `
-    <h1>Test a rule</h1>
-    <p class="lead">Describe a long-only trading rule. Verdict tests it on real candles, then runs 1,000 random twins
-    that trade just as often and stay in the market just as long. A rule has to beat 95% of them to count as more than luck.</p>
+    <h1>Is your trading rule better than luck?</h1>
+    <p class="lead">Verdict tests a trading rule against 1,000 random twins: copies that trade just as often, but at random moments.
+    If the rule beats 95% of its twins, it gets a PASS. If not, its wins were probably luck.</p>
     <ol class="steps">
-      <li>Write a rule.</li>
-      <li>Freeze it.</li>
-      <li>Face 1,000 random twins.</li>
+      <li>You write a rule, or Claude drafts one from your words.</li>
+      <li>Verdict tests it against luck. To go live, its fingerprint (hash) is timestamped on Hedera, so nobody can change it later.</li>
+      <li>A PASS rule gets an ENS name, may swap through the Uniswap gate, and the agent trades it.</li>
     </ol>
     <div class="try">
       <button id="try" type="button" class="primary">Try an example</button>
-      <p>BTC daily, 50-day average crossover, 2022 to 2024, saved candles.</p>
+      <p>Tests a well-known BTC rule (50-day average crossover, 2022 to 2024) in a few seconds.</p>
     </div>
+
+    <h2>What each sponsor's tech does here</h2>
+    <ul class="sponsors">
+      <li><strong>Hedera</strong> timestamps each registered rule before its live test starts, keeps the agent's public decision log, and runs the agent's swaps on SaucerSwap.
+        See the <a href="#/registry">registry</a> and the <a href="#/agent">agent's log</a>.</li>
+      <li><strong>Uniswap</strong>: a v4 hook (a small contract the pool calls before each swap) lets only wallets with a PASS rule swap.
+        See the <a href="#/registry">gate and its two test swaps</a>.</li>
+      <li><strong>ENS</strong> gives every rule and the agent a name, like r-2b56d543.verdict.eth, that other agents can look up.
+        The agent's name also lists its MCP endpoint, the address AI tools use to ask Verdict questions.
+        See <a href="#/v/r-2b56d543.verdict.eth">a rule's name</a> and <a href="#/agent">the agent's</a>.</li>
+      <li>Everything above, with a link to the proof on-chain: <a href="#/verify">Verify</a>.</li>
+    </ul>
+
+    <h2>Test a rule</h2>
+    <p class="lead">Describe your idea in words, or build the rule step by step below. Then press Run verdict.</p>
 
     <section class="panel" aria-label="AI helper">
     <h2>Describe it in words</h2>

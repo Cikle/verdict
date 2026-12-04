@@ -54,7 +54,11 @@ h2 {
 
 /* Landing strip */
 .steps { list-style: none; margin: 28px 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-.steps li { padding: 16px 16px 16px 0; font-size: 17px; }
+.steps { counter-reset: step; }
+.steps li { padding: 14px 16px 14px 0; font-size: 15px; line-height: 1.45; counter-increment: step; }
+.steps li::before { content: counter(step) ". "; font-family: var(--mono); color: var(--accent); }
+.sponsors { margin: 8px 0 0; padding-left: 1.1em; max-width: 72ch; }
+.sponsors li { margin: 0 0 6px; }
 .steps li + li { padding-left: 16px; border-left: 1px solid var(--line); }
 .try { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 20px; }
 .try button { margin: 0; }
