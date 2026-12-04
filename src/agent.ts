@@ -120,7 +120,14 @@ export interface LogEntry {
   at?: string; // demo replay only: ISO time of the past bar the signal was read at (absent = live)
 }
 
-export const TX_RE = /^0\.0\.\d+-\d+-\d+$/;
+/** Short structured text for the ENS record agent.decision, e.g. "buy r-2b56d543: verdict PASS, signal entry, 5 HBAR" or "hold r-2b56d543: verdict NOT ENOUGH TRADES, signal none". */
+export function decisionText(e: LogEntry): string {
+  const swap = e.action !== "hold" && e.tx;
+  const text = `${swap ? e.action : "hold"} r-${e.rule.slice(0, 8)}: verdict ${e.verdict}, signal ${e.signal}${swap ? `, ${e.size} HBAR` : ""}`;
+  return text.length > 140 ? text.slice(0, 139) + "…" : text;
+}
+
+export const TX_RE =/^0\.0\.\d+-\d+-\d+$/;
 
 export function encodeLog(e: LogEntry): string {
   const s = JSON.stringify(e);

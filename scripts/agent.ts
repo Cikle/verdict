@@ -21,7 +21,7 @@ import {
   TopicMessageSubmitTransaction,
   type TransactionId,
 } from "@hashgraph/sdk";
-import { AGENT_PROMPT, DECISION_SCHEMA, DEMO, encodeLog, factsMessage, fetchLog, guard, liveSignal, positionOf, spentSince, type Decision, type Facts, type LogEntry } from "../src/agent";
+import { AGENT_PROMPT, DECISION_SCHEMA, DEMO, decisionText, encodeLog, factsMessage, fetchLog, guard, liveSignal, positionOf, spentSince, type Decision, type Facts, type LogEntry } from "../src/agent";
 import { BAR_MS, fetchCandles, sliceWindow } from "../src/data";
 import { ruleHash } from "../src/hash";
 import { MIRROR } from "../src/hedera";
@@ -30,6 +30,8 @@ import type { Rule } from "../src/rule";
 import { runVerdict } from "../src/twins";
 import { forwardResult } from "../src/view-verdict";
 import { readEnv } from "./env";
+import { updateAgentRecords } from "./ens-write";
+import { ETHERSCAN, rawKey } from "./evm";
 
 // SaucerSwap V1 on Hedera testnet. Source: https://docs.saucerswap.finance/developerx/contract-deployments (testnet section).
 // Checked before every swap: the quote must come back from the router through the mirror node, or the agent holds.
@@ -204,6 +206,7 @@ async function run() {
   const log = topic ? await fetchLog(topic, true) : []; // a failed read stops the run: the limits need the log
   let spent = spentSince(log, now - (now % 86_400_000));
   let acct = await account();
+  let last: Record<string, string> | null = null; // the last logged decision, written to ENS once at the end
 
   for (const t of targets) {
     const at = t.demo && demoAt !== null ? new Date(demoAt).toISOString() : undefined;
@@ -239,6 +242,7 @@ async function run() {
       try {
         const r = await (await new TopicMessageSubmitTransaction().setTopicId(topic).setMessage(encodeLog(entry)).execute(client)).getReceipt(client);
         console.log(`  logged #${r.topicSequenceNumber} https://hashscan.io/testnet/topic/${topic}/message/${r.topicSequenceNumber}`);
+        if (!t.demo) last = { "agent.decision": decisionText(entry), "agent.hcs": `${topic}#${r.topicSequenceNumber}` }; // demo rules have no ENS name
       } catch (e) {
         if (!entry.tx) throw e; // nothing was swapped: the limits are still right, the loop retries
         // A swap with no log line would undercount position and daily spend on the next run: stop.
@@ -254,6 +258,15 @@ async function run() {
         console.error(`swap ${entry.tx} is logged but the balance refresh failed: ${(e as Error).message}`);
         process.exit(1);
       }
+    }
+  }
+  if (last) {
+    // Best effort: ENS is a view of the Hedera log, a failure here never touches the log or the trades.
+    try {
+      const hash = await updateAgentRecords(rawKey(env.HEDERA_PRIVATE_KEY!), last);
+      console.log(`ENS agent.verdict.eth: ${last["agent.decision"]} ${ETHERSCAN}/tx/${hash}`);
+    } catch (e) {
+      console.warn(`warning: ENS agent records not updated: ${(e as Error).message.slice(0, 160)}`);
     }
   }
 }
