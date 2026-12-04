@@ -21,7 +21,7 @@ const txLink = (tx: string) => `<a href="https://hashscan.io/testnet/transaction
 const actionCell = (e: Logged, ctopic: string) => {
   const tx = e.tx ? ` ${txLink(e.tx)}` : e.action === "hold" ? "" : " (not executed)";
   // HashScan has no page per topic message: the call links to the critic's topic, with its message number.
-  const call = e.ck && (e.cs !== undefined && ctopic ? `<a href="https://hashscan.io/testnet/topic/${esc(ctopic)}" target="_blank" rel="noopener">${e.ck}, message ${e.cs}</a>` : e.ck);
+  const call = e.ck && (e.cs !== undefined && ctopic ? `<a href="https://hashscan.io/testnet/topic/${esc(ctopic)}" target="_blank" rel="noopener" title="critic message ${e.cs}">${e.ck}&nbsp;#${e.cs}</a>` : e.ck);
   return `<strong>${esc(actionText(e))}</strong>${tx}${call ? `<br><span class="muted">Critic: ${call}</span>` : ""}`;
 };
 
@@ -64,7 +64,8 @@ export function logTable(list: Logged[], topic: string, shown = list.length, cto
         `<tr${i >= shown ? " hidden" : ""}>` +
         `<td data-label="Time" class="n"><a href="https://hashscan.io/testnet/transaction/${esc(e.ts)}" target="_blank" rel="noopener">${esc(consensusToIso(e.ts).replace("T", " ").slice(0, 16))}</a></td>` +
         `<td data-label="Rule">${esc(e.name)}${e.demo ? ' <span class="tag">demo</span>' : ""}<br>${hashChip(e.rule)}</td>` +
-        `<td data-label="Verdict">${verdictTag(e.verdict)} <span class="muted">${esc(pc(e.pct))}</span>${e.fwd ? `<br><span class="muted">${esc(e.fwd)}</span>` : ""}</td>` +
+        // No percentile without a verdict: NOT ENOUGH TRADES logs pct 0, which reads as a score.
+        `<td data-label="Verdict">${verdictTag(e.verdict)}${e.verdict === "NOT ENOUGH TRADES" ? "" : ` <span class="muted">${esc(pc(e.pct))}</span>`}${e.fwd ? `<br><span class="muted">${esc(e.fwd)}</span>` : ""}</td>` +
         `<td data-label="Signal">${esc(e.signal)}${e.at ? `<br><span class="muted">${esc(replayed(e.at))}</span>` : ""}</td>` +
         `<td data-label="Reason">${esc(e.reason)}${e.guard ? `<br><span class="muted">Guardrail: ${esc(e.guard)}</span>` : ""}</td>` +
         `<td data-label="Action">${actionCell(e, ctopic)}</td>` +

@@ -232,6 +232,7 @@ table.kv td { font-family: var(--mono); font-variant-numeric: tabular-nums; text
 table.kv.gate td { white-space: normal; overflow-wrap: anywhere; }
 table.kv.gate td h2, table.kv.gate td .lead, table.kv.gate td > p, table.kv.gate td > div > p { text-align: left; font-family: var(--text); white-space: normal; max-width: none; }
 table.kv.gate td table.kv th { white-space: nowrap; padding-right: 24px; }
+table.kv.gate td table.kv td { text-align: left; } /* long record values wrap; ragged-left text is hard to read */
 table.kv th code.key { display: block; margin-top: 2px; font: 11.5px var(--mono); color: var(--faint); white-space: normal; overflow-wrap: anywhere; }
 table.kv td > p.prose { margin: 0; }
 table.kv td ol.plain { margin: 0; padding: 0; list-style-position: inside; }

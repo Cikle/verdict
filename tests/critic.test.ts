@@ -55,6 +55,6 @@ describe("critic review", () => {
     expect(decodeLog(encodeLog(e))).toEqual(e);
     expect(decodeLog(JSON.stringify({ ...e, ck: "maybe" }))).toBeNull();
     const html = logTable([{ ...e, seq: 1, ts: "1700000000.0" } as Logged], "0.0.1", 1, "0.0.2");
-    expect(html).toContain('Critic: <a href="https://hashscan.io/testnet/topic/0.0.2" target="_blank" rel="noopener">veto, message 3</a>');
+    expect(html).toContain('Critic: <a href="https://hashscan.io/testnet/topic/0.0.2" target="_blank" rel="noopener" title="critic message 3">veto&nbsp;#3</a>');
   });
 });
