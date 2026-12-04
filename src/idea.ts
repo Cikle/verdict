@@ -132,7 +132,7 @@ export function toResponse(json: unknown): IdeaResponse {
   const o = json as { questions?: unknown; note?: unknown; rule?: Record<string, unknown> } | null;
   if (!o || typeof o.rule !== "object" || o.rule === null) return { ok: false, error: "The helper returned no rule. Try again." };
   // The schema makes every optional field required, so "not set" arrives as null (or an empty entry_any).
-  // Blocks share one flat shape, so each block's unused fields arrive as null: drop them.
+  // Blocks share one flat shape; unused fields are normally left out, but drop any that come back as null.
   const clean = (v: unknown) => (Array.isArray(v) ? v.map((b) => (b && typeof b === "object" ? Object.fromEntries(Object.entries(b).filter(([, x]) => x !== null)) : b)) : v);
   const rule = Object.fromEntries(
     Object.entries(o.rule)
