@@ -101,12 +101,12 @@ describe("demo rule", () => {
 describe("decisionText", () => {
   const e: LogEntry = { v: 1, rule: "2b56d543" + "0".repeat(56), name: "r", verdict: "PASS", pct: 0.96, signal: "entry", action: "buy", size: 5, reason: "ok", tx: "0.0.5-1700000000-123" };
   it("names an executed trade, a hold, and a failed swap", () => {
-    expect(decisionText(e)).toBe("PASS r-2b56d543: buy 5 HBAR");
-    expect(decisionText({ ...e, action: "hold", size: 0, tx: undefined, reason: "no entry signal" })).toBe("hold r-2b56d543: no entry signal");
-    expect(decisionText({ ...e, tx: undefined, guard: "swap failed: x" })).toBe("hold r-2b56d543: swap failed: x");
+    expect(decisionText(e)).toBe("buy r-2b56d543: verdict PASS, signal entry, 5 HBAR");
+    expect(decisionText({ ...e, action: "hold", size: 0, tx: undefined, verdict: "NOT ENOUGH TRADES", signal: "none" })).toBe("hold r-2b56d543: verdict NOT ENOUGH TRADES, signal none");
+    expect(decisionText({ ...e, tx: undefined, guard: "swap failed: x" })).toBe("hold r-2b56d543: verdict PASS, signal entry");
   });
-  it("caps the length", () => {
-    expect(decisionText({ ...e, action: "hold", tx: undefined, reason: "x".repeat(500) }).length).toBe(140);
+  it("caps the length as a safety net", () => {
+    expect(decisionText({ ...e, action: "hold", tx: undefined, verdict: "x".repeat(500) }).length).toBe(140);
   });
 });
 
