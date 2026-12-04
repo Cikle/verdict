@@ -1,6 +1,8 @@
 import { MAX_DAY_HBAR, MAX_TRADE_HBAR, RESERVE_HBAR, fetchLog, type Logged } from "./agent";
 import { esc, hashChip, pc, verdictTag } from "./format";
 import { consensusToIso, TOPIC_RE } from "./hedera";
+import { AGENT_KEYS, AGENT_NAME } from "./ens";
+import { fillAgentEns } from "./onchain";
 
 const HEAD = `<thead><tr><th>Time</th><th>Rule</th><th>Verdict</th><th>Signal</th><th>Reason</th><th>Action</th></tr></thead>`;
 
@@ -35,8 +37,16 @@ export async function renderAgent(app: HTMLElement) {
     `<p class="lead">The Verdict agent trades only rules that earned a PASS. Every run it recomputes each rule's verdict, reads its signal on live Binance candles, and asks Claude what to do. ` +
     `Code then enforces the limits: only PASS rules may buy, at most ${MAX_TRADE_HBAR} HBAR per trade and ${MAX_DAY_HBAR} HBAR per day, ${RESERVE_HBAR} HBAR always kept. ` +
     `It swaps on SaucerSwap (Hedera testnet) and posts every decision to a Hedera topic. This list is read live from that topic.</p>` +
+    `<div id="agent-ens" aria-live="polite"></div>` +
     `<div id="log" aria-live="polite"><p class="loading">Reading the decision log from Hedera...</p></div>`;
   const box = document.getElementById("log")!;
+  let agentId = "";
+  try {
+    agentId = ((await (await fetch("./ens.json")).json()) as { agentId?: string }).agentId ?? "";
+  } catch {
+    /* the id row is left out */
+  }
+  void fillAgentEns(document.getElementById("agent-ens")!, AGENT_NAME, AGENT_KEYS, /^\d+$/.test(agentId) ? agentId : "");
   try {
     const topic = ((await (await fetch("./agent.json")).json()) as { topic_id?: string }).topic_id ?? "";
     if (!TOPIC_RE.test(topic)) throw new Error("The agent has no topic yet.");

@@ -87,7 +87,7 @@ function entryHtml(e: RegistryEntry): string {
       ["Window", windowText(e)],
       ["Registered", registeredText(e)],
     ]) +
-    (e.hedera ? `<div id="ens-name" aria-live="polite"></div>` : "") +
+    (e.hedera ? `<div id="ens-name" aria-live="polite"></div>` : `<p class="muted">Example, not registered: no ENS name.</p>`) +
     `<h2>Rule hash</h2><p>${hashChip(e.hash)}</p><p class="hashfull">${e.hash}</p>` +
     `<h2>Rule JSON</h2><pre>${esc(JSON.stringify(e.rule, null, 2))}</pre>`;
   return head + `<div id="fwd" aria-live="polite">${verdict}</div>` + body;
