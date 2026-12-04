@@ -8,6 +8,8 @@ import { explain, forwardProgressText } from "./explain";
 import { errorList, esc, hashChip, pc, table, verdictHtml } from "./format";
 import { checkOnChain, consensusToIso, hashscanUrl } from "./hedera";
 import { HASH_RE, registryOnce, verifyRuleText, type RegistryEntry, type RegistryResult } from "./registry";
+import type { BoardRow } from "./leaderboard";
+import { shareUrl } from "./share";
 import { MIN_TRADES, runVerdict } from "./twins";
 import { registeredText, windowText } from "./view-registry";
 
@@ -26,6 +28,28 @@ async function forwardCandles(e: RegistryEntry, nowMs: number) {
 export async function forwardTrades(e: RegistryEntry, nowMs: number): Promise<number> {
   const k = await forwardCandles(e, nowMs);
   return k.length === 0 ? 0 : runBacktest(e.rule, k).nTrades;
+}
+
+/** Leaderboard row: one candle fetch; the twins run only once the window has closed with enough trades. */
+export async function forwardRow(e: RegistryEntry, nowMs: number): Promise<BoardRow> {
+  const k = await forwardCandles(e, nowMs);
+  const closed = nowMs > Date.parse(e.rule.window.end);
+  const row: BoardRow = { entry: e, trades: 0, ret: null, hold: null, closed };
+  if (k.length > 0) {
+    const bt = runBacktest(e.rule, k);
+    row.trades = bt.nTrades;
+    row.ret = bt.totalReturn;
+    row.hold = bt.buyHold;
+  }
+  if (closed) {
+    if (row.trades < MIN_FORWARD_TRADES) row.verdict = "NOT ENOUGH TRADES";
+    else {
+      const v = runVerdict(e.rule, k, e.hash);
+      row.verdict = v.verdict;
+      row.percentile = v.percentile;
+    }
+  }
+  return row;
 }
 
 /** Forward test for a registered rule: only candles that closed after the registration time. */
@@ -57,8 +81,12 @@ export function pendingHtml(e: RegistryEntry, nowMs: number, trades = 0): string
   return `<p class="verdict">${esc(forwardProgressText(trades, e.registered_at!))}</p>`;
 }
 
-const resultHtml = (r: RegistryResult) =>
+const shareButton = (e: RegistryEntry, r: RegistryResult) =>
+  `<p class="share"><button type="button" class="plain" data-copy="${esc(shareUrl(location.origin, e.hash, e.name, r.verdict, r.percentile))}">Copy share link</button></p>`;
+
+const resultHtml = (e: RegistryEntry, r: RegistryResult) =>
   verdictHtml(r.verdict, explain(r.verdict, r.percentile, r.trades, r.twins)) +
+  shareButton(e, r) +
   table([
     ["Rule return", pc(r.total_return)],
     ["Buy and hold", pc(r.buy_hold)],
@@ -72,7 +100,7 @@ async function fillForward(e: RegistryEntry, slot: HTMLElement) {
   try {
     const r = await forwardResult(e, Date.now());
     const now = Date.now();
-    slot.innerHTML = r ? resultHtml(r) : pendingHtml(e, now, await forwardTrades(e, now));
+    slot.innerHTML = r ? resultHtml(e, r) : pendingHtml(e, now, await forwardTrades(e, now));
   } catch (err) {
     slot.innerHTML = errorList([(err as Error).message]);
   }
@@ -92,7 +120,7 @@ function entryHtml(e: RegistryEntry): string {
   const verdict = e.hedera
     ? `<p class="loading">Running the forward test on candles since ${esc(e.registered_at!.slice(0, 10))}...</p>`
     : e.result
-      ? resultHtml(e.result)
+      ? resultHtml(e, e.result)
       : "";
   const body =
     `<h2>The rule</h2>` +

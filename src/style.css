@@ -136,6 +136,7 @@ select:focus-visible, textarea:focus-visible, input:focus-visible { outline-offs
 .stamp .verdict.long { font-size: clamp(30px, 7.6vw, 92px); }
 .explain { font-size: 17px; line-height: 1.5; margin: 0; max-width: 62ch; color: #c9ccd2; }
 .sentence { margin: 0 0 8px; }
+.share { margin: 16px 0 8px; }
 .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 0 48px; border-top: 1px solid var(--line); }
 .facts table { margin: 0; }
 .robust-box { border-top: 1px solid var(--line); padding-top: 20px; }
@@ -286,5 +287,6 @@ ol.run summary { cursor: pointer; }
   table.kv.gate td { padding-top: 2px; }
   table.kv.gate td table.kv th { white-space: normal; padding-right: 0; }
   table.list td, table.list td:last-child { display: block; border: 0; padding: 2px 0; text-align: left; }
+  table.list.board td::before { min-width: 112px; }
   table.list td::before { content: attr(data-label); display: inline-block; min-width: 92px; font-size: 13px; color: var(--faint); }
 }
