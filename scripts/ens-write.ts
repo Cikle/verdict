@@ -37,8 +37,9 @@ import {
   wordArg,
   type AbiArg,
 } from "../src/ens";
+import { demoEntry } from "../src/agent";
 import { describe } from "../src/describe";
-import { forwardProgressText } from "../src/explain";
+import { forwardProgressText, forwardStart } from "../src/explain";
 import { checkOnChain } from "../src/hedera";
 import { GATE } from "../src/onchain";
 import type { RegistryEntry, RegistryResult } from "../src/registry";
@@ -159,9 +160,7 @@ export function resultText(e: RegistryEntry, r: RegistryResult | null, nowMs: nu
   if (r) return `${r.verdict}: beat ${Math.round(r.percentile * 100)}% of ${r.twins} twins over ${r.trades} trades (forward test ending ${e.rule.window.end.slice(0, 10)})`;
   if (nowMs > Date.parse(e.rule.window.end)) return `NOT ENOUGH TRADES: window closed ${e.rule.window.end.slice(0, 10)}`;
   // The trade count changes the text only when a trade happens, so it costs gas only then.
-  return trades !== undefined && e.registered_at
-    ? `open: ${forwardProgressText(trades, e.registered_at)}`
-    : `open: forward test ${e.rule.window.start.slice(0, 10)} to ${e.rule.window.end.slice(0, 10)}`;
+  return `open: ${forwardProgressText(trades ?? 0, forwardStart(e))}`;
 }
 
 /** The text records of a rule name. `result` is the forward result now (null while open). */
@@ -202,6 +201,32 @@ export async function syncRules(
     const trades = !r && tradesSoFar ? await tradesSoFar(e, now) : undefined;
     await writeTexts(owner, cfg.rulesResolver, name, ruleRecords(e, r, now, trades), dry);
   }
+}
+
+/**
+ * The agent's demo rule is not in the registry (no Hedera registration), but the agent trades it, so it gets a subname too.
+ * Its result is the backtest on the saved candles, as computed by the gate step (`result`).
+ */
+export async function syncDemo(owner: Sender, cfg: EnsConfig, hash: string, result: { verdict: string; percentile: number; trades: number } | undefined, dry: boolean) {
+  const name = ruleName(hash);
+  await ensureSubname(owner, cfg, name, cfg.rulesResolver, dry);
+  const { rule } = await demoEntry();
+  await writeTexts(
+    owner,
+    cfg.rulesResolver,
+    name,
+    {
+      "verdict.rule": "0x" + hash,
+      "verdict.result": result
+        ? `${result.verdict}: beat ${Math.round(result.percentile * 100)}% of 1,000 twins over ${result.trades} trades (backtest on saved candles, ${rule.window.start.slice(0, 10)} to ${rule.window.end.slice(0, 10)})`
+        : "not computed",
+      "verdict.hedera": "none: demo rule, not registered on Hedera",
+      "verdict.gate": `sepolia:${GATE.address}`,
+      url: `${SITE}/#/v/${hash}`,
+      description: `Verdict demo rule, the one the agent trades: ${describe(rule)}`,
+    },
+    dry,
+  );
 }
 
 export const AGENT_CONTEXT =

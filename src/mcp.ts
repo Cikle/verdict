@@ -1,7 +1,7 @@
 // MCP (Model Context Protocol) over Streamable HTTP, stateless: one JSON-RPC 2.0 request in, one JSON answer out.
 // Read-only tools over the same public data the site uses: public/*.json, ENS on Sepolia, the Hedera mirror node.
 // No keys, no model calls. Served by functions/api/mcp.ts; `fetchFn` resolves "./<file>.json" to the site's static files.
-import { decisionText, fetchLog } from "./agent";
+import { decisionText, demoEntry, fetchLog } from "./agent";
 import { describe } from "./describe";
 import { AGENT_KEYS, AGENT_NAME, ENS_PARENT, RULE_KEYS, resolveTexts, ruleName } from "./ens";
 import { checkOnChain, hashscanUrl, TOPIC_RE } from "./hedera";
@@ -108,9 +108,10 @@ function verdictArgs(args: Record<string, unknown>): { hash?: string; name?: str
 
 async function getVerdict(d: McpDeps, args: Record<string, unknown>) {
   const want = verdictArgs(args);
-  const list = await loadRegistry(d.fetchFn);
-  // Examples have no ENS name, so a name only matches registered rules.
-  const e = want.hash ? list.find((x) => x.hash === want.hash) : list.find((x) => x.hedera && ruleName(x.hash) === want.name);
+  const demo = await demoEntry();
+  const list = [...(await loadRegistry(d.fetchFn)), demo];
+  // Examples have no ENS name, so a name only matches registered rules and the agent's demo rule.
+  const e = want.hash ? list.find((x) => x.hash === want.hash) : list.find((x) => (x.hedera || x === demo) && ruleName(x.hash) === want.name);
   if (!e) return { error: `no rule ${want.hash ?? want.name} in the registry`, list: "call list_rules" };
   const now = d.now ?? Date.now();
   const page = `${d.origin}/#/v/${e.hash}`;
@@ -122,6 +123,19 @@ async function getVerdict(d: McpDeps, args: Record<string, unknown>) {
     window: { ...e.rule.window, status: windowStatus(e, now) },
     page,
   };
+  if (e === demo) {
+    const ens_name = ruleName(e.hash);
+    const records = await resolveTexts(ens_name, RULE_KEYS, undefined, d.fetchFn).catch((x: unknown) => new Error(errText(x)));
+    return {
+      ...base,
+      window: { ...e.rule.window, status: "demo backtest window on saved candles" },
+      demo: true,
+      ens_name,
+      note: "The agent's demo rule: backtested on saved candles, not registered on Hedera, so it has no forward test.",
+      ens_records: records instanceof Error ? null : records,
+      ...(records instanceof Error ? { ens_error: records.message } : {}),
+    };
+  }
   if (!e.hedera) return { ...base, example: true, forward: { source: "example rule: backtest result stored in registry.json", ...e.result } };
 
   const ens_name = ruleName(e.hash);

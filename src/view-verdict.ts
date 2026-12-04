@@ -1,10 +1,11 @@
+import { demoEntry } from "./agent";
 import { BAR_MS, fetchCandles } from "./data";
 import { parseName, resolveRule, RULE_KEYS, ruleName } from "./ens";
 import { famousOnce } from "./famous";
 import { fillEns } from "./onchain";
 import { describe } from "./describe";
 import { runBacktest } from "./backtest";
-import { explain, forwardProgressText } from "./explain";
+import { explain, forwardProgressText, forwardStart } from "./explain";
 import { errorList, esc, hashChip, pc, table, verdictHtml } from "./format";
 import { checkOnChain, consensusToIso, hashscanUrl } from "./hedera";
 import { HASH_RE, registryOnce, verifyRuleText, type RegistryEntry, type RegistryResult } from "./registry";
@@ -78,7 +79,7 @@ export function pendingHtml(e: RegistryEntry, nowMs: number, trades = 0): string
       `The window has closed with fewer than ${MIN_FORWARD_TRADES} trades. At least ${MIN_FORWARD_TRADES} are needed before a comparison means anything.`,
     );
   }
-  return `<p class="verdict">${esc(forwardProgressText(trades, e.registered_at!))}</p>`;
+  return `<p class="verdict">${esc(forwardProgressText(trades, forwardStart(e)))}</p>`;
 }
 
 const shareButton = (e: RegistryEntry, r: RegistryResult) =>
@@ -115,6 +116,9 @@ function chainHtml(e: RegistryEntry): string {
   );
 }
 
+/** The agent's demo rule: not in the registry, no stored result, but it has an ENS name. */
+const isDemo = (e: RegistryEntry) => !e.hedera && !e.result && !e.example;
+
 function entryHtml(e: RegistryEntry): string {
   const head = `<h1>${esc(e.name)}${e.example ? ' <span class="tag">example</span>' : ""}</h1>`;
   const verdict = e.hedera
@@ -130,7 +134,7 @@ function entryHtml(e: RegistryEntry): string {
       ["Window", windowText(e)],
       ["Registered", registeredText(e)],
     ]) +
-    (e.hedera ? `<div id="ens-name" aria-live="polite"></div>` : `<p class="muted">Example, not registered: no ENS name.</p>`) +
+    (e.hedera || isDemo(e) ? `<div id="ens-name" aria-live="polite"></div>` : `<p class="muted">Example, not registered: no ENS name.</p>`) +
     `<h2>Rule hash</h2><p>${hashChip(e.hash)}</p><p class="hashfull">${e.hash}</p>` +
     `<h2>Rule JSON</h2><pre>${esc(JSON.stringify(e.rule, null, 2))}</pre>`;
   return head + `<div id="fwd" aria-live="polite">${verdict}</div>` + body;
@@ -193,7 +197,7 @@ export async function renderVerdict(app: HTMLElement, hash: string, from?: strin
   let head: string;
   let entry: RegistryEntry | undefined;
   try {
-    const known = [...(await registryOnce()), ...(await famousOnce().catch(() => []))];
+    const known = [...(await registryOnce()), ...(await famousOnce().catch(() => [])), await demoEntry()];
     const e = (entry = known.find((x) => x.hash === hash));
     head = e
       ? entryHtml(e)
@@ -207,9 +211,11 @@ export async function renderVerdict(app: HTMLElement, hash: string, from?: strin
     `<textarea id="verify-text" rows="10" spellcheck="false" aria-label="Rule JSON to verify"></textarea>` +
     `<button id="verify" type="button" class="primary">Verify</button>` +
     `<div id="verify-out" aria-live="polite"></div>`;
-  if (entry?.hedera) {
-    wireChain(entry);
-    void fillForward(entry, document.getElementById("fwd")!);
+  if (entry && (entry.hedera || isDemo(entry))) {
+    if (entry.hedera) {
+      wireChain(entry);
+      void fillForward(entry, document.getElementById("fwd")!);
+    }
     void fillEns(document.getElementById("ens-name")!, ruleName(entry.hash), RULE_KEYS);
   }
   document.getElementById("verify")!.addEventListener("click", async () => {

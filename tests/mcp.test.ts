@@ -79,6 +79,13 @@ describe("MCP JSON-RPC handler", () => {
     expect(s.forward.verdict).toBe(example.result!.verdict);
   });
 
+  it("get_verdict by name: the agent's demo rule has an ENS name too", async () => {
+    const s = (await call("get_verdict", { name: "r-09e24be4.verdict.eth" })).result!.structuredContent as { demo: boolean; hash: string; ens_records: Record<string, string> };
+    expect(s.demo).toBe(true);
+    expect(s.hash.slice(0, 8)).toBe("09e24be4");
+    expect(s.ens_records["verdict.rule"]).toBe("rec");
+  });
+
   it("get_verdict: an unknown rule is a tool error, not a protocol error", async () => {
     const r = await call("get_verdict", { hash: "0".repeat(64) });
     expect(r.result!.isError).toBe(true);
