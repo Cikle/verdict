@@ -2,22 +2,35 @@ import { BAR_MS, fetchCandles } from "./data";
 import { RULE_KEYS, ruleName } from "./ens";
 import { fillEns } from "./onchain";
 import { describe } from "./describe";
-import { explain } from "./explain";
+import { runBacktest } from "./backtest";
+import { explain, forwardProgressText } from "./explain";
 import { errorList, esc, hashChip, pc, table, verdictHtml } from "./format";
 import { checkOnChain, consensusToIso, hashscanUrl } from "./hedera";
 import { HASH_RE, registryOnce, verifyRuleText, type RegistryEntry, type RegistryResult } from "./registry";
-import { runVerdict } from "./twins";
+import { MIN_TRADES, runVerdict } from "./twins";
 import { registeredText, windowText } from "./view-registry";
 
-const MIN_FORWARD_TRADES = 5;
+const MIN_FORWARD_TRADES = MIN_TRADES;
+
+/** Candles that closed inside the forward window after registration (empty before it starts). */
+async function forwardCandles(e: RegistryEntry, nowMs: number) {
+  const { rule } = e;
+  const from = Math.max(Date.parse(rule.window.start), Date.parse(e.registered_at!));
+  const to = Math.min(Date.parse(rule.window.end), nowMs);
+  if (to <= from) return [];
+  return (await fetchCandles(rule.asset, rule.timeframe, from, to)).filter((c) => c.t >= from && c.t + BAR_MS[rule.timeframe] <= nowMs);
+}
+
+/** Trades the rule has made so far in its forward window (no twins run: cheap). */
+export async function forwardTrades(e: RegistryEntry, nowMs: number): Promise<number> {
+  const k = await forwardCandles(e, nowMs);
+  return k.length === 0 ? 0 : runBacktest(e.rule, k).nTrades;
+}
 
 /** Forward test for a registered rule: only candles that closed after the registration time. */
 export async function forwardResult(e: RegistryEntry, nowMs: number): Promise<RegistryResult | null> {
   const { rule } = e;
-  const from = Math.max(Date.parse(rule.window.start), Date.parse(e.registered_at!));
-  const to = Math.min(Date.parse(rule.window.end), nowMs);
-  if (to <= from) return null;
-  const k = (await fetchCandles(rule.asset, rule.timeframe, from, to)).filter((c) => c.t >= from && c.t + BAR_MS[rule.timeframe] <= nowMs);
+  const k = await forwardCandles(e, nowMs);
   if (k.length === 0) return null;
   const r = runVerdict(rule, k, e.hash);
   if (r.real.nTrades < MIN_FORWARD_TRADES) return null;
@@ -33,14 +46,14 @@ export async function forwardResult(e: RegistryEntry, nowMs: number): Promise<Re
 }
 
 /** No forward result: still running, or the window closed with fewer than MIN_FORWARD_TRADES trades. */
-export function pendingHtml(e: RegistryEntry, nowMs: number): string {
+export function pendingHtml(e: RegistryEntry, nowMs: number, trades = 0): string {
   if (nowMs > Date.parse(e.rule.window.end)) {
     return verdictHtml(
       "NOT ENOUGH TRADES",
       `The window has closed with fewer than ${MIN_FORWARD_TRADES} trades. At least ${MIN_FORWARD_TRADES} are needed before a comparison means anything.`,
     );
   }
-  return `<p class="verdict">Forward test running since ${esc(e.registered_at!.slice(0, 10))}, check back later</p>`;
+  return `<p class="verdict">${esc(forwardProgressText(trades, e.registered_at!))}</p>`;
 }
 
 const resultHtml = (r: RegistryResult) =>
@@ -57,7 +70,8 @@ const resultHtml = (r: RegistryResult) =>
 async function fillForward(e: RegistryEntry, slot: HTMLElement) {
   try {
     const r = await forwardResult(e, Date.now());
-    slot.innerHTML = r ? resultHtml(r) : pendingHtml(e, Date.now());
+    const now = Date.now();
+    slot.innerHTML = r ? resultHtml(r) : pendingHtml(e, now, await forwardTrades(e, now));
   } catch (err) {
     slot.innerHTML = errorList([(err as Error).message]);
   }

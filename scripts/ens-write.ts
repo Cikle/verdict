@@ -35,6 +35,7 @@ import {
   type AbiArg,
 } from "../src/ens";
 import { describe } from "../src/describe";
+import { forwardProgressText } from "../src/explain";
 import { checkOnChain } from "../src/hedera";
 import { GATE } from "../src/onchain";
 import type { RegistryEntry, RegistryResult } from "../src/registry";
@@ -148,19 +149,21 @@ async function writeTexts(sender: Sender, resolver: string, name: string, want: 
   await exec(sender, dry, resolver, multicall(calls), `${calls.length} record call(s) on ${name}: ${changed.join(", ")}${extra.length ? ` + ${extra.length} more` : ""}`);
 }
 
-export function resultText(e: RegistryEntry, r: RegistryResult | null, nowMs: number): string {
+export function resultText(e: RegistryEntry, r: RegistryResult | null, nowMs: number, trades?: number): string {
   // No "today" in the text: a date that changes daily would rewrite every rule on every sync and spend gas.
   if (r) return `${r.verdict}: beat ${Math.round(r.percentile * 100)}% of ${r.twins} twins over ${r.trades} trades (forward test ending ${e.rule.window.end.slice(0, 10)})`;
-  return nowMs > Date.parse(e.rule.window.end)
-    ? `NOT ENOUGH TRADES: window closed ${e.rule.window.end.slice(0, 10)}`
+  if (nowMs > Date.parse(e.rule.window.end)) return `NOT ENOUGH TRADES: window closed ${e.rule.window.end.slice(0, 10)}`;
+  // The trade count changes the text only when a trade happens, so it costs gas only then.
+  return trades !== undefined && e.registered_at
+    ? `open: ${forwardProgressText(trades, e.registered_at)}`
     : `open: forward test ${e.rule.window.start.slice(0, 10)} to ${e.rule.window.end.slice(0, 10)}`;
 }
 
 /** The text records of a rule name. `result` is the forward result now (null while open). */
-export function ruleRecords(e: RegistryEntry, result: RegistryResult | null, nowMs: number): Record<(typeof RULE_KEYS)[number], string> {
+export function ruleRecords(e: RegistryEntry, result: RegistryResult | null, nowMs: number, trades?: number): Record<(typeof RULE_KEYS)[number], string> {
   return {
     "verdict.rule": "0x" + e.hash,
-    "verdict.result": resultText(e, result, nowMs),
+    "verdict.result": resultText(e, result, nowMs, trades),
     "verdict.hedera": `topic ${e.hedera!.topic_id} seq ${e.hedera!.seq}`,
     "verdict.gate": `sepolia:${GATE.address}`,
     url: `${SITE}/#/v/${e.hash}`,
@@ -179,6 +182,7 @@ export async function syncRules(
   topicId: string,
   forward: (e: RegistryEntry, nowMs: number) => Promise<RegistryResult | null>,
   dry: boolean,
+  tradesSoFar?: (e: RegistryEntry, nowMs: number) => Promise<number>,
 ) {
   const now = Date.now();
   for (const e of registry.filter((x) => x.hedera)) {
@@ -189,7 +193,9 @@ export async function syncRules(
       continue;
     }
     await ensureSubname(owner, cfg, name, cfg.rulesResolver, dry);
-    await writeTexts(owner, cfg.rulesResolver, name, ruleRecords(e, await forward(e, now), now), dry);
+    const r = await forward(e, now);
+    const trades = !r && tradesSoFar ? await tradesSoFar(e, now) : undefined;
+    await writeTexts(owner, cfg.rulesResolver, name, ruleRecords(e, r, now, trades), dry);
   }
 }
 

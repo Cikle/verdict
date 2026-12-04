@@ -8,7 +8,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { AGENT_KEYS, AGENT_NAME, ENS_PARENT, RULE_KEYS, resolveTexts, ruleName, setSepoliaRpc } from "../src/ens";
 import type { RegistryEntry } from "../src/registry";
-import { forwardResult } from "../src/view-verdict";
+import { forwardResult, forwardTrades } from "../src/view-verdict";
 import { addressOf, ETHERSCAN, rawKey, readEnv, rpc, Sender } from "./evm";
 import {
   AGENT_TEXT_KEYS,
@@ -36,10 +36,11 @@ async function status() {
   const names = [ENS_PARENT, AGENT_NAME, ...registry.filter((e) => e.hedera).map((e) => ruleName(e.hash))];
   for (const n of names) console.log(n, await resolveTexts(n, n === AGENT_NAME ? AGENT_KEYS : RULE_KEYS));
   if (cfg?.agent) {
+    // description and the rule names are negative controls: the agent must NOT hold them, so false is correct there.
     for (const k of [...AGENT_TEXT_KEYS, "description"])
-      console.log(`agent ${cfg.agent} may write ${AGENT_NAME} ${k}: ${await canWrite(cfg.agentResolver, AGENT_NAME, k, cfg.agent)}`);
+      console.log(`agent ${cfg.agent} may write ${AGENT_NAME} ${k}: ${await canWrite(cfg.agentResolver, AGENT_NAME, k, cfg.agent)} (expected ${k === "description" ? "false" : "true"})`);
     const rule = registry.find((e) => e.hedera);
-    if (rule) console.log(`agent may write ${ruleName(rule.hash)} agent.decision: ${await canWrite(cfg.rulesResolver, ruleName(rule.hash), "agent.decision", cfg.agent)}`);
+    if (rule) console.log(`agent may write ${ruleName(rule.hash)} agent.decision: ${await canWrite(cfg.rulesResolver, ruleName(rule.hash), "agent.decision", cfg.agent)} (expected false: the agent writes only on ${AGENT_NAME})`);
   }
 }
 
@@ -77,7 +78,7 @@ else {
   const before = BigInt(await rpc("eth_getBalance", [owner.address, "latest"]));
   console.log(`${dry ? "dry run, nothing is sent. " : ""}owner ${owner.address}, ${Number(before) / 1e18} Sepolia ETH`);
   let cfg = await ensureParent(owner, dry);
-  await syncRules(owner, cfg, registry, topicId, forwardResult, dry);
+  await syncRules(owner, cfg, registry, topicId, forwardResult, dry, forwardTrades);
   cfg = await ensureAgent(owner, cfg, agent, dry);
   if (agentKey && agent?.toLowerCase() === addressOf(agentKey).toLowerCase() && !dry) await agentSelf(owner, cfg, agentKey, agent);
   const after = BigInt(await rpc("eth_getBalance", [owner.address, "latest"]));

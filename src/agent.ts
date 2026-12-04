@@ -35,10 +35,14 @@ export function liveSignal(rule: Rule, k: Candle[]): Signal {
   const last = k.length - 1;
   if (last < 0) return "none";
   if (rule.exit.some((b) => b.type !== "hold_bars" && blockSignal(b, k)[last])) return "exit";
-  // shortcut: the agent keeps no entry price, so stops are measured from the entry the backtest engine would have
-  // taken in these candles; a position the agent opened at another bar can differ. Upgrade: log the fill price.
+  // shortcut: the agent keeps no entry bar or price, so stops and time exits are measured from the entry the backtest
+  // engine would have taken in these candles; a position the agent opened at another bar can differ. Upgrade: log the fill bar and price.
   const { open } = simulate(rule, k, last);
-  if (open >= 0 && stopHit(rule, k, open, last)) return "exit";
+  if (open >= 0) {
+    const holds = rule.exit.flatMap((b) => (b.type === "hold_bars" ? [b.n] : []));
+    if (rule.max_hold_bars !== undefined) holds.push(rule.max_hold_bars);
+    if (holds.some((n) => last + 1 - open >= n) || stopHit(rule, k, open, last)) return "exit"; // same held count as simulate
+  }
   return entrySignal(rule, k)[last] ? "entry" : "none";
 }
 
@@ -123,6 +127,7 @@ export interface LogEntry {
   tx?: string; // swap tx id, mirror format 0.0.x-seconds-nanos
   demo?: boolean;
   at?: string; // demo replay only: ISO time of the past bar the signal was read at (absent = live)
+  fwd?: string; // forward test progress while the verdict is NOT ENOUGH TRADES, e.g. "Forward test: 2 of 5 trades so far ..."
 }
 
 /** Short structured text for the ENS record agent.decision, e.g. "buy r-2b56d543: verdict PASS, signal entry, 5 HBAR" or "hold r-2b56d543: verdict NOT ENOUGH TRADES, signal none". */
@@ -155,6 +160,7 @@ export function decodeLog(text: string): LogEntry | null {
       typeof m.reason === "string" &&
       (m.tx === undefined || TX_RE.test(m.tx)) &&
       (m.at === undefined || (typeof m.at === "string" && !Number.isNaN(Date.parse(m.at)))) &&
+      (m.fwd === undefined || typeof m.fwd === "string") &&
       (m.amt === undefined || typeof m.amt === "number");
     return ok ? m : null;
   } catch {

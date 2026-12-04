@@ -18,6 +18,7 @@ import {
 } from "../src/agent";
 import { sliceWindow } from "../src/data";
 import { ruleHash } from "../src/hash";
+import type { Rule } from "../src/rule";
 import { runVerdict } from "../src/twins";
 import { logTable } from "../src/view-agent";
 import { loadFixture } from "./helpers";
@@ -82,6 +83,20 @@ describe("liveSignal", () => {
     expect(sigs).toEqual(new Set(["entry", "exit"])); // an SMA cross rule is always one or the other once warm
     expect(liveSignal(DEMO.rule, k.slice(0, 10))).toBe("none"); // not enough history
     expect(liveSignal(DEMO.rule, [])).toBe("none");
+  });
+
+  // Rising prices: price above its 3-bar average from bar 2, so the engine enters at the open of bar 3.
+  const rising = Array.from({ length: 20 }, (_, i) => ({ t: i * 3_600_000, o: 100 + i, h: 101 + i, l: 99 + i, c: 100 + i, v: 1 }));
+  const base = { v: 1, asset: "BTCUSDT", timeframe: "1h", window: { start: "2026-01-01T00:00:00Z", end: "2027-01-01T00:00:00Z" }, fee_bps: 10, entry: [{ type: "price_vs_sma", n: 3, side: "above" }] } as const;
+  it("sells on a hold_bars exit once the position has been held that long", () => {
+    const rule = { ...base, exit: [{ type: "hold_bars", n: 5 }] } as unknown as Rule;
+    expect(liveSignal(rule, rising.slice(0, 7))).toBe("entry"); // held 4 bars
+    expect(liveSignal(rule, rising.slice(0, 8))).toBe("exit"); // held 5 bars
+  });
+  it("sells on max_hold_bars the same way", () => {
+    const rule = { ...base, exit: [{ type: "price_vs_sma", n: 3, side: "below" }], max_hold_bars: 5 } as unknown as Rule;
+    expect(liveSignal(rule, rising.slice(0, 7))).toBe("entry");
+    expect(liveSignal(rule, rising.slice(0, 8))).toBe("exit");
   });
 });
 

@@ -1,4 +1,8 @@
-import type { VerdictLabel } from "./twins";
+import { MIN_TRADES, type VerdictLabel } from "./twins";
+
+/** Shown while a registered rule's forward window is open and it has too few trades for a verdict. */
+export const forwardProgressText = (trades: number, since: string, min = MIN_TRADES) =>
+  `Forward test: ${trades} of ${min} trades so far (needs ${min}), since ${since.slice(0, 10)}`;
 
 /** Whole percent, rounded down so 94.9% never reads as the 95% bar. */
 export const wholePct = (x: number) => `${Math.floor(x * 100)}%`;
