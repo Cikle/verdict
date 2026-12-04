@@ -107,7 +107,7 @@ export async function renderVerify(app: HTMLElement) {
         return;
       }
       const last = list[0];
-      put("post", last ? link(`https://hashscan.io/testnet/topic/${t}/message/${last.seq}`, `Latest decision, message ${last.seq}, ${when(last)} UTC`) : `<span class="muted">The agent has not posted a decision yet.</span>`);
+      put("post", last ? link(`https://hashscan.io/testnet/transaction/${last.ts}`, `Latest decision, message ${last.seq}, ${when(last)} UTC`) : `<span class="muted">The agent has not posted a decision yet.</span>`);
       const s = latestSwap(list);
       put("swap", s ? link(`https://hashscan.io/testnet/transaction/${s.tx}`, `Swap tx from ${when(s)} UTC on HashScan`) : `<span class="muted">No swap in the ${list.length} decisions logged.</span>`);
     })(),

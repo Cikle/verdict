@@ -139,10 +139,10 @@ export function ensHtml(name: string, records: Record<string, string> | null | E
   return head + `<table class="kv gate"><tbody>${set.map(([k, v]) => `<tr><th scope="row"><code>${esc(k)}</code></th><td>${val(v)}</td></tr>`).join("")}</tbody></table>`;
 }
 
-/** agent.hcs is "<topic>#<sequence>"; anything else is shown as plain text. */
+/** agent.hcs is "<topic>#<sequence>"; links the topic page (HashScan has no per-message page). Anything else is plain text. */
 export const hcsHtml = (v: string) => {
   const m = /^(\d+\.\d+\.\d+)#(\d+)$/.exec(v);
-  return m ? ext(`https://hashscan.io/testnet/topic/${m[1]}/message/${m[2]}`, v) : esc(v);
+  return m ? ext(`https://hashscan.io/testnet/topic/${m[1]}`, v) : esc(v);
 };
 
 const addrLink = (a: string, chainId = SEPOLIA_CHAIN_ID) =>
@@ -194,7 +194,7 @@ export function agentEnsHtml(name: string, r: AgentRecords | null | Error, headi
     rec("Description", "description", txt("description", prose)) +
     rec("What it does (ENSIP-26)", "agent-context", txt("agent-context", prose)) +
     rec("Endpoint", "agent-endpoint[web]", txt("agent-endpoint[web]", link)) +
-    rec("MCP endpoint (where AI tools ask Verdict about rules)", "agent-endpoint[mcp]", txt("agent-endpoint[mcp]", link)) +
+    rec("MCP endpoint (where AI tools ask Verdict about rules)", "agent-endpoint[mcp]", txt("agent-endpoint[mcp]", (v) => `<code>${esc(v)}</code> <span class="muted">(for AI tools, not a web page)</span>`)) +
     rec("Website", "url", txt("url", link)) +
     `</tbody></table>`
   );

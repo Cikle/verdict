@@ -388,7 +388,7 @@ describe("decision log", () => {
     const html = logTable([{ ...e, reason: "<b>x</b>", seq: 3, ts: "1700000000.0" }], "0.0.9");
     expect(html).toContain("&#60;b&#62;x");
     expect(html).toContain("https://hashscan.io/testnet/transaction/0.0.5-1700000000-123");
-    expect(html).toContain("https://hashscan.io/testnet/topic/0.0.9/message/3");
+    expect(html).toContain("https://hashscan.io/testnet/transaction/1700000000.0");
     expect(html).toContain(">demo<");
     expect(logTable([{ ...e, at: "2024-02-26T00:00:00.000Z", seq: 3, ts: "1700000000.0" }], "0.0.9")).toContain("replayed at 2024-02-26 00:00, not live");
     expect(decodeLog(JSON.stringify({ ...e, at: "nope" }))).toBeNull();

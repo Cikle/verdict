@@ -54,7 +54,7 @@ export function logTable(list: Logged[], topic: string, shown = list.length): st
     .map(
       (e, i) =>
         `<tr${i >= shown ? " hidden" : ""}>` +
-        `<td data-label="Time" class="n"><a href="https://hashscan.io/testnet/topic/${esc(topic)}/message/${e.seq}" target="_blank" rel="noopener">${esc(consensusToIso(e.ts).replace("T", " ").slice(0, 16))}</a></td>` +
+        `<td data-label="Time" class="n"><a href="https://hashscan.io/testnet/transaction/${esc(e.ts)}" target="_blank" rel="noopener">${esc(consensusToIso(e.ts).replace("T", " ").slice(0, 16))}</a></td>` +
         `<td data-label="Rule">${esc(e.name)}${e.demo ? ' <span class="tag">demo</span>' : ""}<br>${hashChip(e.rule)}</td>` +
         `<td data-label="Verdict">${verdictTag(e.verdict)} <span class="muted">${esc(pc(e.pct))}</span>${e.fwd ? `<br><span class="muted">${esc(e.fwd)}</span>` : ""}</td>` +
         `<td data-label="Signal">${esc(e.signal)}${e.at ? `<br><span class="muted">${esc(replayed(e.at))}</span>` : ""}</td>` +
@@ -74,7 +74,7 @@ export function tradesTable(trades: Logged[], topic: string): string {
     .map(
       (e) =>
         `<tr>` +
-        `<td data-label="Time" class="n"><a href="https://hashscan.io/testnet/topic/${esc(topic)}/message/${e.seq}" target="_blank" rel="noopener">${esc(consensusToIso(e.ts).replace("T", " ").slice(0, 16))}</a></td>` +
+        `<td data-label="Time" class="n"><a href="https://hashscan.io/testnet/transaction/${esc(e.ts)}" target="_blank" rel="noopener">${esc(consensusToIso(e.ts).replace("T", " ").slice(0, 16))}</a></td>` +
         `<td data-label="Rule">${esc(e.name)}${e.demo ? ' <span class="tag">demo</span>' : ""}</td>` +
         `<td data-label="Trade"><strong>${esc(actionText(e))}</strong></td>` +
         `<td data-label="Guardrail">${esc(e.guard ?? "passed")}</td>` +

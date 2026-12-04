@@ -32,5 +32,5 @@ if (check) process.exit(0);
 
 const client = Client.forTestnet().setOperator(AccountId.fromString(env.HEDERA_ACCOUNT_ID!), PrivateKey.fromStringECDSA(env.HEDERA_PRIVATE_KEY!));
 const r = await (await new TopicMessageSubmitTransaction().setTopicId(topic).setMessage(encodeApprove(id)).execute(client)).getReceipt(client);
-console.log(`approved #${r.topicSequenceNumber} https://hashscan.io/testnet/topic/${topic}/message/${r.topicSequenceNumber}`);
+console.log(`approved #${r.topicSequenceNumber} https://hashscan.io/testnet/topic/${topic}`);
 client.close();
