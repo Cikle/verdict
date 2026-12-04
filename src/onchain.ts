@@ -16,7 +16,8 @@ export const GATE = {
   ens: "verdict.eth",
 };
 
-const ETHERSCAN = "https://sepolia.etherscan.io";
+export const ETHERSCAN = "https://sepolia.etherscan.io";
+export const erc8004Url = (agentId: string) => `${ETHERSCAN}/nft/0x8004A818BFB912233c491871b3d84c89A494BD9e/${agentId}`;
 const ext = (href: string, text: string) => `<a href="${esc(href)}" target="_blank" rel="noopener">${esc(text)}</a>`;
 const row = (k: string, v: string) => `<tr><th scope="row">${esc(k)}</th><td>${v}</td></tr>`;
 
@@ -63,7 +64,7 @@ export function agentEnsHtml(name: string, records: Record<string, string> | nul
     `<table class="kv gate"><tbody>` +
     row("Latest decision", records["agent.decision"] ? esc(records["agent.decision"]) : "none yet") +
     row("HCS message", records["agent.hcs"] ? hcsHtml(records["agent.hcs"]) : "none yet") +
-    (agentId ? row("ERC-8004 agent id", ext(`${ETHERSCAN}/nft/0x8004A818BFB912233c491871b3d84c89A494BD9e/${agentId}`, agentId)) : "") +
+    (agentId ? row("ERC-8004 agent id", ext(erc8004Url(agentId), agentId)) : "") +
     row("ENS name", ext(`${ETHERSCAN}/enslookup-search?search=${name}`, name)) +
     `</tbody></table>`
   );

@@ -40,13 +40,17 @@ export async function renderAgent(app: HTMLElement) {
     `<div id="agent-ens" aria-live="polite"></div>` +
     `<div id="log" aria-live="polite"><p class="loading">Reading the decision log from Hedera...</p></div>`;
   const box = document.getElementById("log")!;
-  let agentId = "";
-  try {
-    agentId = ((await (await fetch("./ens.json")).json()) as { agentId?: string }).agentId ?? "";
-  } catch {
-    /* the id row is left out */
-  }
-  void fillAgentEns(document.getElementById("agent-ens")!, AGENT_NAME, AGENT_KEYS, /^\d+$/.test(agentId) ? agentId : "");
+  const slot = document.getElementById("agent-ens")!;
+  // The identity block loads on its own; the log never waits for ens.json.
+  void (async () => {
+    let agentId = "";
+    try {
+      agentId = ((await (await fetch("./ens.json")).json()) as { agentId?: string }).agentId ?? "";
+    } catch {
+      /* the id row is left out */
+    }
+    if (slot.isConnected) await fillAgentEns(slot, AGENT_NAME, AGENT_KEYS, /^\d+$/.test(agentId) ? agentId : "");
+  })();
   try {
     const topic = ((await (await fetch("./agent.json")).json()) as { topic_id?: string }).topic_id ?? "";
     if (!TOPIC_RE.test(topic)) throw new Error("The agent has no topic yet.");
