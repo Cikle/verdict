@@ -30,7 +30,14 @@ const ENTRY_BLOCKS = [
   block("rsi", { n, op, value: { type: "number" } }),
   block("breakout", { n, dir: { type: "string", enum: ["high", "low"] } }),
   block("pct_change", { n, op, value: { type: "number" } }),
+  block("ema_cross", { fast: n, slow: n, dir: { type: "string", enum: ["up", "down"] } }),
+  block("macd", { fast: n, slow: n, signal: n, op: { type: "string", enum: ["above", "below"] } }),
+  block("bollinger", { n, k: { type: "number" }, side: { type: "string", enum: ["below_lower", "above_upper"] } }),
+  block("volume_spike", { n, mult: { type: "number" } }),
 ];
+const orNull = (t: string) => ({ anyOf: [{ type: t }, { type: "null" }] });
+/** Optional rule fields the model may send as null; toResponse drops them. */
+const OPTIONAL = ["max_hold_bars", "stop_loss_pct", "take_profit_pct", "trailing_stop_pct"];
 
 /** JSON schema the model must answer in: a draft rule always, plus questions when the idea is unclear. */
 export const ANSWER_SCHEMA = {
@@ -52,10 +59,14 @@ export const ANSWER_SCHEMA = {
         },
         fee_bps: { type: "number" },
         entry: { type: "array", items: { anyOf: ENTRY_BLOCKS } },
+        entry_any: { type: "array", items: { anyOf: ENTRY_BLOCKS } },
         exit: { type: "array", items: { anyOf: [...ENTRY_BLOCKS, block("hold_bars", { n })] } },
-        max_hold_bars: { anyOf: [{ type: "integer" }, { type: "null" }] },
+        max_hold_bars: orNull("integer"),
+        stop_loss_pct: orNull("number"),
+        take_profit_pct: orNull("number"),
+        trailing_stop_pct: orNull("number"),
       },
-      required: ["v", "asset", "timeframe", "window", "fee_bps", "entry", "exit", "max_hold_bars"],
+      required: ["v", "asset", "timeframe", "window", "fee_bps", "entry", "entry_any", "exit", ...OPTIONAL],
       additionalProperties: false,
     },
   },
@@ -69,15 +80,22 @@ Verdict tests long-only rules on Binance spot candles. The rule format is fixed:
 - timeframe: "1h", "4h" or "1d". window: {start, end} as ISO dates "YYYY-MM-DDT00:00:00Z"; end is not included and must not be in the future.
 - fee_bps: fee per side in basis points; use 10 unless the user says otherwise.
 - entry: buy at the next open when ALL entry blocks are true. exit: sell at the next open when ANY exit block is true.
+- entry_any: optional "any of" group. If it has blocks, entry also needs AT LEAST ONE of them true (use [] when the idea has no "either/or" entry).
 - Blocks (n is a whole number of bars, 1-1000):
   price_vs_sma {n, side "above"|"below"}: close vs its n-bar simple average.
   rsi {n, op "<"|">", value 0-100}: RSI(n) below/above value.
   breakout {n, dir "high"|"low"}: close above the prior n-bar high, or below the prior n-bar low.
   pct_change {n, op, value}: close changed more/less than value percent versus n bars ago (value -5 means down 5%).
+  ema_cross {fast, slow, dir "up"|"down"}: the fast exponential average crosses above (up) or below (down) the slow one on this bar; fast < slow. Golden cross = 50/200 up.
+  macd {fast, slow, signal, op "above"|"below"}: MACD line above/below its signal line; classic values 12, 26, 9.
+  bollinger {n, k, side "below_lower"|"above_upper"}: close below the lower or above the upper band (n-bar average +/- k standard deviations; classic 20 and 2).
+  volume_spike {n, mult}: volume is more than mult times its average of the prior n bars.
   hold_bars {n}: exit only; the trade has been held n bars.
-- max_hold_bars: optional time stop in bars, or null. The exit needs at least one block or a max_hold_bars.
+- max_hold_bars: optional time stop in bars, or null.
+- stop_loss_pct, take_profit_pct, trailing_stop_pct: optional percents (e.g. 5 means 5%) or null. Stop-loss: sell when the close is that far below the buy price; take-profit: that far above it; trailing: that far below the highest close since the buy. They look at closes only and sell at the next open, so fills can be worse than the level.
+- The exit needs at least one block, a max_hold_bars or a stop (an empty exit list is fine when a stop or max_hold_bars is set).
 Rules:
-- Only use what the format can express. If the idea needs something it cannot (shorting, leverage, volume, news, other indicators), build the closest honest rule and say what you left out in "note".
+- Only use what the format can express. If the idea needs something it cannot (shorting, leverage, news, order-book data, indicators not listed above), build the closest honest rule and say what you left out in "note".
 - If a choice changes the result a lot and the idea does not settle it (what "cheap" or "oversold" means, how long to hold, which asset or candle size), ask about it in "questions" (at most 3, short, one thing each) and still return your best draft rule with sensible defaults.
 - When the user has answered your questions, or nothing important is unclear, return "questions": [].
 - Default window: the last 2 full calendar years before today. Default asset BTCUSDT, default timeframe 1d.
@@ -109,8 +127,11 @@ export function checkRequest(x: unknown): { ok: true; req: IdeaRequest } | { ok:
 export function toResponse(json: unknown): IdeaResponse {
   const o = json as { questions?: unknown; note?: unknown; rule?: Record<string, unknown> } | null;
   if (!o || typeof o.rule !== "object" || o.rule === null) return { ok: false, error: "The helper returned no rule. Try again." };
-  const { max_hold_bars, ...rest } = o.rule;
-  const v = validateRule(max_hold_bars === null ? rest : o.rule);
+  // The schema makes every optional field required, so "not set" arrives as null (or an empty entry_any).
+  const rule = Object.fromEntries(
+    Object.entries(o.rule).filter(([key, val]) => !(OPTIONAL.includes(key) && val === null) && !(key === "entry_any" && Array.isArray(val) && val.length === 0)),
+  );
+  const v = validateRule(rule);
   if (!v.ok) return { ok: false, error: `The helper's rule did not pass the checks: ${v.errors.join("; ")}` };
   const questions = Array.isArray(o.questions) ? o.questions.filter((q): q is string => typeof q === "string").slice(0, 3) : [];
   return { ok: true, questions, rule: v.rule, note: typeof o.note === "string" ? o.note : "" };

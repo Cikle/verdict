@@ -37,7 +37,7 @@ describe("validateRule", () => {
   it("allows exit by max_hold_bars only, but not with nothing", () => {
     expect(validateRule({ ...good, exit: [] }).ok).toBe(true);
     const { max_hold_bars: _m, ...noMax } = good;
-    expect(errorsOf({ ...noMax, exit: [] })).toContain("exit needs at least one block or max_hold_bars");
+    expect(errorsOf({ ...noMax, exit: [] })).toContain("exit needs at least one block, max_hold_bars or a stop");
   });
 
   it("rejects non-objects and non-integer n", () => {

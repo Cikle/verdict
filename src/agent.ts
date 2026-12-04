@@ -3,7 +3,8 @@
 import type { Candle } from "./data";
 import { HASH_RE } from "./hash";
 import { MIRROR, TOPIC_RE } from "./hedera";
-import { blockSignal } from "./indicators";
+import { simulate, stopHit } from "./backtest";
+import { blockSignal, entrySignal } from "./indicators";
 import type { Rule } from "./rule";
 
 // Guardrails (code, not prompt). Sizes are in HBAR.
@@ -34,7 +35,11 @@ export function liveSignal(rule: Rule, k: Candle[]): Signal {
   const last = k.length - 1;
   if (last < 0) return "none";
   if (rule.exit.some((b) => b.type !== "hold_bars" && blockSignal(b, k)[last])) return "exit";
-  return rule.entry.every((b) => blockSignal(b, k)[last]) ? "entry" : "none";
+  // shortcut: the agent keeps no entry price, so stops are measured from the entry the backtest engine would have
+  // taken in these candles; a position the agent opened at another bar can differ. Upgrade: log the fill price.
+  const { open } = simulate(rule, k, last);
+  if (open >= 0 && stopHit(rule, k, open, last)) return "exit";
+  return entrySignal(rule, k)[last] ? "entry" : "none";
 }
 
 export interface Facts {

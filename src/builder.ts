@@ -1,7 +1,7 @@
 import { esc } from "./format";
 import { DEFAULT_FEE_BPS, TIMEFRAMES, type Block, type Rule, type Timeframe } from "./rule";
 
-export type ListName = "entry" | "exit";
+export type ListName = "entry" | "entry_any" | "exit";
 type BlockType = Block["type"];
 
 export interface Draft {
@@ -11,7 +11,11 @@ export interface Draft {
   end: string;
   fee_bps: number;
   max_hold: number | null;
+  stop_loss: number | null;
+  take_profit: number | null;
+  trailing_stop: number | null;
   entry: Block[];
+  entry_any: Block[];
   exit: Block[];
 }
 
@@ -22,6 +26,10 @@ const TYPE_LABEL: Record<BlockType, string> = {
   rsi: "RSI",
   breakout: "Breakout",
   pct_change: "Percent change",
+  ema_cross: "EMA crossover",
+  macd: "MACD vs its signal line",
+  bollinger: "Bollinger band",
+  volume_spike: "Volume spike",
   hold_bars: "Held for a number of bars",
 };
 
@@ -38,6 +46,14 @@ export function defaultBlock(t: BlockType): Block {
       return { type: t, n: 20, dir: "high" };
     case "pct_change":
       return { type: t, n: 7, op: ">", value: 3 };
+    case "ema_cross":
+      return { type: t, fast: 12, slow: 26, dir: "up" };
+    case "macd":
+      return { type: t, fast: 12, slow: 26, signal: 9, op: "above" };
+    case "bollinger":
+      return { type: t, n: 20, k: 2, side: "below_lower" };
+    case "volume_spike":
+      return { type: t, n: 20, mult: 2 };
     case "hold_bars":
       return { type: t, n: 5 };
   }
@@ -50,7 +66,11 @@ export const emptyDraft = (): Draft => ({
   end: "2025-01-01T00:00:00Z",
   fee_bps: DEFAULT_FEE_BPS,
   max_hold: null,
+  stop_loss: null,
+  take_profit: null,
+  trailing_stop: null,
   entry: [defaultBlock("price_vs_sma")],
+  entry_any: [],
   exit: [{ type: "price_vs_sma", n: 50, side: "below" }],
 });
 
@@ -62,8 +82,12 @@ export function draftToRule(d: Draft): object {
     window: { start: d.start, end: d.end },
     fee_bps: d.fee_bps,
     entry: d.entry,
+    ...(d.entry_any.length ? { entry_any: d.entry_any } : {}),
     exit: d.exit,
     ...(d.max_hold !== null ? { max_hold_bars: d.max_hold } : {}),
+    ...(d.stop_loss !== null ? { stop_loss_pct: d.stop_loss } : {}),
+    ...(d.take_profit !== null ? { take_profit_pct: d.take_profit } : {}),
+    ...(d.trailing_stop !== null ? { trailing_stop_pct: d.trailing_stop } : {}),
   };
 }
 
@@ -77,7 +101,11 @@ export const ruleToDraft = (r: Rule): Draft => ({
   end: r.window.end,
   fee_bps: r.fee_bps,
   max_hold: r.max_hold_bars ?? null,
+  stop_loss: r.stop_loss_pct ?? null,
+  take_profit: r.take_profit_pct ?? null,
+  trailing_stop: r.trailing_stop_pct ?? null,
   entry: structuredClone(r.entry),
+  entry_any: structuredClone(r.entry_any ?? []),
   exit: structuredClone(r.exit),
 });
 
@@ -98,6 +126,23 @@ function fields(b: Block): string {
       return sel("dir", "Close is beyond the prior", [["high", "high"], ["low", "low"]], b.dir) + num("n", "Look-back (bars)", b.n, 1);
     case "pct_change":
       return sel("op", "Change is", [["<", "less than"], [">", "more than"]], b.op) + num("value", "Percent", b.value) + num("n", "Versus this many bars ago", b.n, 1);
+    case "ema_cross":
+      return (
+        num("fast", "Fast average (bars)", b.fast, 1) + num("slow", "Slow average (bars)", b.slow, 1) +
+        sel("dir", "Fast crosses", [["up", "above the slow"], ["down", "below the slow"]], b.dir)
+      );
+    case "macd":
+      return (
+        num("fast", "Fast (bars)", b.fast, 1) + num("slow", "Slow (bars)", b.slow, 1) + num("signal", "Signal (bars)", b.signal, 1) +
+        sel("op", "MACD is", [["above", "above its signal line"], ["below", "below its signal line"]], b.op)
+      );
+    case "bollinger":
+      return (
+        sel("side", "Close is", [["below_lower", "below the lower band"], ["above_upper", "above the upper band"]], b.side) +
+        num("n", "Average length (bars)", b.n, 1) + num("k", "Standard deviations", b.k, 0)
+      );
+    case "volume_spike":
+      return num("mult", "Volume is more than this many times", b.mult, 0) + num("n", "Its average of the prior (bars)", b.n, 1);
     case "hold_bars":
       return num("n", "Bars held", b.n, 1);
   }
@@ -109,7 +154,7 @@ export function blockRow(b: Block, list: ListName, i: number): string {
     `<div class="block" data-list="${list}" data-i="${i}">` +
     sel("type", "Block", types, b.type) +
     fields(b) +
-    `<button type="button" class="plain" data-act="remove" aria-label="Remove ${list} block ${i + 1}">Remove</button>` +
+    `<button type="button" class="plain" data-act="remove" aria-label="Remove ${list.replace("_", " ")} block ${i + 1}">Remove</button>` +
     `</div>`
   );
 }

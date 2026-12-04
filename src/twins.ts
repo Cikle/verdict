@@ -1,6 +1,6 @@
 import { compound, runBacktest, tradeReturn, type BacktestResult } from "./backtest";
 import type { Candle } from "./data";
-import type { Rule } from "./rule";
+import type { Block, Rule } from "./rule";
 
 export const N_TWINS = 1000;
 export const MIN_TRADES = 5;
@@ -32,9 +32,23 @@ function shuffle<T>(a: T[], rng: Rng): T[] {
 /** First bar a real trade could be filled at: every entry block needs its history first.
  *  Decision bars are n-1 (SMA) or n (RSI, breakout, % change); the fill is one bar later. */
 export function firstEntryBar(rule: Rule): number {
-  let first = 1;
-  for (const b of rule.entry) first = Math.max(first, b.type === "price_vs_sma" ? b.n : b.type === "hold_bars" ? 1 : b.n + 1);
-  return first;
+  const fill = (b: Block): number => {
+    switch (b.type) {
+      case "price_vs_sma":
+      case "bollinger":
+        return b.n; // first decision bar n-1
+      case "ema_cross":
+        return b.slow + 1; // needs the slow EMA on two bars
+      case "macd":
+        return b.slow + b.signal - 1; // first signal-line value at bar slow+signal-2
+      case "hold_bars":
+        return 1;
+      default:
+        return b.n + 1;
+    }
+  };
+  const all = Math.max(1, ...rule.entry.map(fill));
+  return Math.max(all, rule.entry_any ? Math.min(...rule.entry_any.map(fill)) : 1);
 }
 
 /** One twin's total return: the real holding lengths, shuffled, at random start bars.
