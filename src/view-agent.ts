@@ -366,7 +366,7 @@ async function mountRun(box: HTMLElement) {
     `<label>Rule<select id="run-rule">${targets.map((t, i) => `<option value="${i}">${esc(t.name)}</option>`).join("")}</select></label>` +
     `<div class="try"><button id="run-go" type="button" class="primary">Run the agent</button><button id="run-force" type="button" disabled>Force a buy</button></div>` +
     `<p class="muted">Pretend account: ${TEST_ACCOUNT.balance_hbar} HBAR, no coins held, nothing spent today. ` +
-    `Force a buy, after a run, skips Claude and sends a ${MAX_TRADE_HBAR} HBAR buy straight to the code checks.</p>` +
+    `Force a buy, after a run, skips Claude and checks a ${MAX_TRADE_HBAR} HBAR buy against the code limits. Nothing is sent.</p>` +
     `<ol class="run" id="run-steps" aria-live="polite"></ol>` +
     `<div id="force-out" aria-live="polite"></div>`;
   const go = document.getElementById("run-go") as HTMLButtonElement;
