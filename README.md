@@ -156,6 +156,7 @@ The env file is the same as for `register.ts`; the key file holds an Anthropic A
 public/registry.json ──> each rule: verdict again (backtest + 1,000 twins on Binance candles of its window;
                          registered rules: forward test since registration)
 Binance live candles ──> the rule's signal at the last closed bar (entry / exit / none)
+Hedera mirror node   ──> live HBAR/USD exchange rate + SaucerSwap quote (context line for Claude)
 decision log on HCS  ──> the rule's position and today's spend
 facts ──> Claude (claude-sonnet-5-5, JSON schema answer) ──> guard() in code ──> buy / sell / hold
 decision ──> critic agent (own read of log, balances, verdict, signal) ──> concur / veto on the critic's HCS topic
@@ -171,7 +172,7 @@ A second agent reviews every decision before any money moves. It does not trust 
 
 ### How it decides
 
-For each rule Claude gets the facts as JSON: verdict, percentile among the twins, trade count, live signal, the rule's current position, account balance and HBAR already spent today. It answers `{action, size, reason}`: buy (size in HBAR), sell (the whole position) or hold, with a reason a reader can check against the facts. The prompt asks it to size a buy by the strength of the evidence.
+For each rule Claude gets the facts as JSON: verdict, percentile among the twins, trade count, live signal, the rule's current position, account balance and HBAR already spent today, plus one line of live Hedera data read from the mirror node at run time (`market`: the network's HBAR/USD exchange rate and SaucerSwap's router quote for 1 HBAR, e.g. "HBAR/USD 0.0472 ...; 1 HBAR buys 55.59 SAUCE"). That line is context for the reason only; the guardrails do not use it, and a failed read leaves it out. The page's "Run the agent now" shows the same line as its own step. It answers `{action, size, reason}`: buy (size in HBAR), sell (the whole position) or hold, with a reason a reader can check against the facts. The prompt asks it to size a buy by the strength of the evidence.
 
 ### Guardrails (in code, not in the prompt)
 

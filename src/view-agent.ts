@@ -2,7 +2,7 @@ import { DEMO, MAX_DAY_HBAR, MAX_TRADE_HBAR, RESERVE_HBAR, fetchLog, guard, guar
 import { BAR_MS, fetchCandles, sliceWindow, type Candle } from "./data";
 import { esc, hashChip, pc, verdictTag } from "./format";
 import { ruleHash } from "./hash";
-import { consensusToIso, TOPIC_RE } from "./hedera";
+import { consensusToIso, marketText, TOPIC_RE } from "./hedera";
 import { AGENT_KEYS, AGENT_NAME } from "./ens";
 import { fillAgentEns } from "./onchain";
 import { forwardProgressText } from "./explain";
@@ -200,6 +200,11 @@ async function runAgent(t: Target, ol: HTMLElement, buttons: HTMLButtonElement[]
     if (stale()) return;
     s.done(`<p>${esc(sig.signal)}${sig.at ? ` <span class="muted">${esc(replayed(sig.at))}</span>` : ""}</p>`);
 
+    s = addStep(ol, "Read live Hedera data");
+    const market = await marketText().catch(() => undefined);
+    if (stale()) return;
+    s.done(market ? `<p>${esc(market)}</p>` : `<p class="muted">The mirror node did not answer; the agent decides without this line.</p>`);
+
     const f: Facts = {
       name: t.name.slice(0, 80),
       hash: t.hash,
@@ -210,6 +215,7 @@ async function runAgent(t: Target, ol: HTMLElement, buttons: HTMLButtonElement[]
       ...(sig.at ? { note: `${note}; signal replayed at ${sig.at}, not live`, signal_at: sig.at } : { note }),
       signal: sig.signal,
       ...TEST_ACCOUNT,
+      ...(market ? { market } : {}),
     };
     lastFacts = f;
     buttons[1]!.disabled = false; // Force a buy needs only the facts

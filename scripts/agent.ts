@@ -25,7 +25,7 @@ import { AGENT_PROMPT, DECISION_SCHEMA, DEMO, decisionText, encodeLog, factsMess
 import { applyReview, criticEntry, review, type CriticState, type Review } from "../src/critic";
 import { BAR_MS, fetchCandles, sliceWindow } from "../src/data";
 import { ruleHash } from "../src/hash";
-import { MIRROR } from "../src/hedera";
+import { MIRROR, SAUCER, marketText, routerQuote } from "../src/hedera";
 import { loadRegistry } from "../src/registry";
 import type { Rule } from "../src/rule";
 import { runVerdict } from "../src/twins";
@@ -37,9 +37,9 @@ import { ETHERSCAN, rawKey } from "./evm";
 
 // SaucerSwap V1 on Hedera testnet. Source: https://docs.saucerswap.finance/developerx/contract-deployments (testnet section).
 // Checked before every swap: the quote must come back from the router through the mirror node, or the agent holds.
-const ROUTER = ContractId.fromString("0.0.19264"); // SaucerSwapV1RouterV3
-const WHBAR = TokenId.fromString("0.0.15058");
-const TOKEN = TokenId.fromString("0.0.1183558"); // SAUCE (testnet), the asset the agent buys with HBAR
+const ROUTER = ContractId.fromString(SAUCER.router); // SaucerSwapV1RouterV3
+const WHBAR = TokenId.fromString(SAUCER.whbar);
+const TOKEN = TokenId.fromString(SAUCER.sauce); // SAUCE (testnet), the asset the agent buys with HBAR
 const SLIPPAGE = 0.05;
 
 const args = process.argv.slice(2);
@@ -70,7 +70,6 @@ const claude = new Anthropic({ apiKey: readFileSync(keyPath, "utf8").trim() });
 const sol = (id: { toSolidityAddress(): string }) => "0x" + id.toSolidityAddress();
 // Swap output goes to the account's EVM alias: SaucerSwap's token transfer to the long-zero address reverted ("Safe token transfer failed!").
 const recipient = "0x" + key.publicKey.toEvmAddress();
-const word = (x: bigint | string) => (typeof x === "bigint" ? x.toString(16) : x.replace(/^0x/, "")).padStart(64, "0");
 /** Last uint256 of an ABI-encoded uint256[] return value (getAmountsOut and the swap functions). */
 const lastAmount = (hex: string) => {
   const h = hex.replace(/^0x/, "");
@@ -84,19 +83,7 @@ async function mirror<T>(path: string): Promise<T> {
   return (await res.json()) as T;
 }
 
-/** Router quote through the mirror node's read-only contract call. */
-async function quote(amountIn: bigint, path: string[]): Promise<bigint> {
-  const data = "0xd06ca61f" + word(amountIn) + word(64n) + word(BigInt(path.length)) + path.map(word).join(""); // getAmountsOut(uint256,address[])
-  const res = await fetch(`${MIRROR}/api/v1/contracts/call`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ data, to: sol(ROUTER), block: "latest" }),
-  });
-  if (!res.ok) throw new Error(`no quote from the router (HTTP ${res.status})`);
-  const out = lastAmount(((await res.json()) as { result?: string }).result ?? "");
-  if (out <= 0n) throw new Error("the router quoted 0: no liquidity");
-  return out;
-}
+const quote = (amountIn: bigint, path: string[]) => routerQuote(amountIn, path);
 
 async function account(): Promise<{ hbar: number; token: number | null }> {
   const b = await mirror<{ balances: { balance: number }[] }>(`/api/v1/balances?account.id=${me}`);
@@ -243,6 +230,8 @@ async function run() {
   const log = topic ? await fetchLog(topic, true) : []; // a failed read stops the run: the limits need the log
   let spent = spentSince(log, now - (now % 86_400_000));
   let acct = await account();
+  // Live Hedera data for the model; context only, the limits do not use it. A failed read leaves it out.
+  const market = await marketText().catch((e: Error) => (console.warn(`warning: no market line: ${e.message.slice(0, 120)}`), undefined));
   let last: Record<string, string> | null = null; // the last logged decision, written to ENS once at the end
 
   for (const t of targets) {
@@ -258,6 +247,7 @@ async function run() {
       position: Math.min(positionOf(log, t.hash), acct.token ?? 0),
       balance_hbar: acct.hbar,
       spent_today_hbar: spent,
+      ...(market ? { market } : {}),
     };
     const proposed = await decide(f);
     // The critic reviews before any money moves; a veto makes the trade a hold.
