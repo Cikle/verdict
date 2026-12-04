@@ -183,9 +183,17 @@ every decision ──> one message on the agent's HCS topic ──> #/agent page
 
 `src/agent.ts` holds the decision logic, limits and log format (no SDK, shared with the page and the tests). `scripts/agent.ts` runs it: Claude call, swap, topic message.
 
-### How it decides
+### How the agent makes its decisions
 
-For each rule Claude gets the facts as JSON: verdict, percentile among the twins, trade count, live signal, the rule's current position, account balance and HBAR already spent today. It answers `{action, size, reason}`: buy (size in HBAR), sell (the whole position) or hold, with a reason a reader can check against the facts. The prompt asks it to size a buy by the strength of the evidence.
+Once an hour, for each rule, in this order:
+
+1. **Facts.** The script recomputes the rule's verdict (backtest plus 1,000 twins), reads its live signal on the last closed Binance bar, and reads its position and today's spend from the public decision log ([`fetchLog`](src/agent.ts#L287)).
+2. **Claude decides.** The facts go to Claude as JSON with the system prompt [`AGENT_PROMPT`](src/agent.ts#L84). It must answer `{action, size, reason}` against a fixed schema: buy (size in HBAR), sell (the whole position) or hold, with a reason a reader can check against the facts.
+3. **Code decides what is allowed.** The answer goes through [`guard()`](src/agent.ts#L103), which applies the rules in `guardAction` ([`src/agent.ts#L207`](src/agent.ts#L207)). The model cannot get past it.
+4. **Act.** A buy or sell becomes a SaucerSwap V1 swap: [`swap()`](scripts/agent.ts#L109) calls `swapExactETHForTokens` ([L116](scripts/agent.ts#L116)) or `swapExactTokensForETH` ([L131](scripts/agent.ts#L131)) after a router quote ([`quote()`](scripts/agent.ts#L87)).
+5. **Record.** Every decision, holds included, is one message on the HCS topic ([`TopicMessageSubmitTransaction`, scripts/agent.ts#L248](scripts/agent.ts#L248)), then the page reads it back from the mirror node. `#/agent` lists every executed trade above the log, with the swap transaction on HashScan, so a hold-only stretch never hides them.
+
+The spend limits are constants in code, not in the prompt: [`MAX_TRADE_HBAR = 5`](src/agent.ts#L11), [`MAX_DAY_HBAR = 15`](src/agent.ts#L12), [`MIN_TRADE_HBAR = 0.5`](src/agent.ts#L13), [`RESERVE_HBAR = 20`](src/agent.ts#L14).
 
 ### Guardrails (in code, not in the prompt)
 
@@ -205,7 +213,7 @@ The registry rules today are three examples (two FAIL, one INDISTINGUISHABLE FRO
 
 ### On testnet
 
-Decision topic `0.0.11726110`: https://hashscan.io/testnet/topic/0.0.11726110. Four runs so far: the registry rules held every time. Demo buy, 3 HBAR for SAUCE (signal replayed at 2024-02-26): https://hashscan.io/testnet/transaction/0.0.11702593-1796375854-436151016. Demo sell of the whole position (replayed at 2024-04-14): https://hashscan.io/testnet/transaction/0.0.11702593-1796375902-801540678. Message 9 is an earlier buy that reverted ("Safe token transfer failed!") because the swap output went to the account's long-zero address; the agent logged it as not executed, and swaps now pay out to the account's EVM alias.
+Decision topic `0.0.11726110`: https://hashscan.io/testnet/topic/0.0.11726110. The agent runs every hour since 4 Dec; the registry rules held every time. Demo buy, 3 HBAR for SAUCE (signal replayed at 2024-02-26): https://hashscan.io/testnet/transaction/0.0.11702593-1796375854-436151016. Demo sell of the whole position (replayed at 2024-04-14): https://hashscan.io/testnet/transaction/0.0.11702593-1796375902-801540678. Message 9 is an earlier buy that reverted ("Safe token transfer failed!") because the swap output went to the account's long-zero address; the agent logged it as not executed, and swaps now pay out to the account's EVM alias.
 
 ### DEX
 
@@ -241,7 +249,7 @@ The browser does all the testing. The servers only hold what has to be trusted b
 
 ## Quality
 
-- 211 unit tests (Vitest) on saved candles; forge tests for the hook and the ENS resolver; both run in CI.
+- 227 unit tests (Vitest) on saved candles; forge tests for the hook and the ENS resolver; both run in CI.
 - Lighthouse 12, mobile run, 4 Dec 2026: Performance 92 to 99 and Accessibility 100 on the start, registry and verdict pages; Best practices 100 and SEO 100 on the start page.
 - Keyboard and screen reader: every input has a label, the result area is a polite live region, the current page is marked with `aria-current`.
 
@@ -293,7 +301,7 @@ The browser does all the testing. The servers only hold what has to be trusted b
 
 ## Built during the event
 
-The rule format and validator, the hash, the backtester, the twin test and verdict, the rule builder page, the histogram, the registry with example entries, and hash verification of pasted rules, the AI helper that drafts a rule from an idea in words and asks about what is unclear, Hedera pre-registration, the Uniswap v4 gate on Sepolia, and `verdict.eth`. Tests run on saved candles only.
+The rule format and validator, the hash, the backtester, the twin test and verdict, the rule builder page, the histogram, the registry with example entries, and hash verification of pasted rules, the AI helper that drafts a rule from an idea in words and asks about what is unclear, Hedera pre-registration, the Uniswap v4 gate on Sepolia, and `verdict.eth`. Later in the event: the Hedera agent (Claude decides, code guards, SaucerSwap swaps, every decision on an HCS topic, trades always visible on `#/agent`), ENS subnames `r-*.verdict.eth` per rule and `agent.verdict.eth`, the `#/famous` page, the PASS search (`scripts/pass-search.ts`) and the luck counter. Tests run on saved candles only.
 
 ## Roadmap
 
