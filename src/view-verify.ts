@@ -1,8 +1,8 @@
 import { fetchLog, type Logged } from "./agent";
-import { AGENT_KEYS, AGENT_NAME, parseName, resolveRule, RULE_KEYS, ruleName } from "./ens";
+import { AGENT_KEYS, AGENT_NAME, parseName, readAgentRecords, resolveRule, RULE_KEYS, ruleName } from "./ens";
 import { esc, hashChip } from "./format";
 import { consensusToIso, TOPIC_RE } from "./hedera";
-import { erc8004Url, ETHERSCAN, fillAgentEns, fillEns, GATE, loadGate, txLink } from "./onchain";
+import { erc8004Url, ETHERSCAN, fillEns, GATE, loadGate, txLink } from "./onchain";
 import { registryOnce } from "./registry";
 
 const link = (href: string, text: string) => `<a href="${esc(href)}" target="_blank" rel="noopener">${esc(text)}</a>`;
@@ -59,12 +59,12 @@ function wireLookup(form: HTMLFormElement, input: HTMLInputElement, out: HTMLEle
 
 export async function renderVerify(app: HTMLElement) {
   app.innerHTML =
-    `<h1>Verify: the proof behind every claim</h1><p class="lead">Each row is one thing Verdict says it does, with a link to the proof on a public block explorer ` +
-    `(HashScan for Hedera, Etherscan for Sepolia, Ethereum's test network). Every proof is read live when this page loads, not typed in by hand.</p>` +
+    `<h1>Verify: the proof behind every claim</h1><p class="lead">Each claim links to its proof on HashScan (Hedera) or Etherscan (Sepolia). ` +
+    `Every proof is read live when this page loads.</p>` +
     `<table class="kv gate"><tbody>` +
     CLAIMS.map((c) => `<tr><th scope="row">${esc(c.claim)}</th><td><div data-slot="${c.id}" aria-live="polite"><span class="loading">Reading...</span></div></td></tr>`).join("") +
     `</tbody></table>` +
-    `<h2>Look up a rule by name</h2><p class="lead">Type a rule's ENS name. Verdict reads the hash stored on that name (its <code>verdict.rule</code> record), checks that it fits the name, and finds the rule. Another agent would check a rule the same way.</p>` +
+    `<h2>Look up a rule by name</h2><p class="lead">Type a rule's ENS name to read its <code>verdict.rule</code> hash, check it fits the name, and find the rule. Other agents check rules the same way.</p>` +
     `<form id="name-form"><label>ENS name<input id="name-in" value="${esc(ruleName(GATE.ensRuleHash))}" autocomplete="off" spellcheck="false" autocapitalize="off"></label>` +
     `<button type="submit" class="primary">Resolve</button></form><div id="name-out" aria-live="polite"></div>`;
   wireLookup(app.querySelector("#name-form")!, app.querySelector("#name-in")!, app.querySelector("#name-out")!);
@@ -75,7 +75,7 @@ export async function renderVerify(app: HTMLElement) {
   const put = (id: string, html: string) => {
     if (slot(id).isConnected) slot(id).innerHTML = html;
   };
-  const agentEns = slot("agent-ens");
+  put("agent-ens", `<a href="#/agent">${esc(AGENT_NAME)}: its records, read live, are on the Agent page</a>`);
   const ruleEns = slot("rule-ens");
   const name = ruleName(GATE.ensRuleHash);
 
@@ -116,7 +116,7 @@ export async function renderVerify(app: HTMLElement) {
   tasks.push(
     (async () => {
       // The agent id comes from the ENSIP-25 record key on agent.verdict.eth, not from this site.
-      const r = (await fillAgentEns(agentEns, AGENT_NAME, AGENT_KEYS, ""))?.registration;
+      const r = await readAgentRecords(AGENT_NAME, AGENT_KEYS).then((a) => a.registration, () => null);
       put("erc", r && !(r instanceof Error) ? link(erc8004Url(r.agentId, r.registry), `Agent id ${r.agentId} on Etherscan, read from ${AGENT_NAME}`) : fail("the agent id"));
     })(),
   );

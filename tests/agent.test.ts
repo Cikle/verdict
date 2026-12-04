@@ -394,6 +394,13 @@ describe("decision log", () => {
     expect(decodeLog(JSON.stringify({ ...e, at: "nope" }))).toBeNull();
     expect(logTable([], "0.0.9")).toMatch(/not posted/);
   });
+  it("shows the newest rows and hides the rest behind Show all", () => {
+    const list = Array.from({ length: 7 }, (_, i) => ({ ...e, seq: i, ts: "1700000000.0" }));
+    const html = logTable(list, "0.0.9", 5);
+    expect(html.match(/<tr hidden>/g)).toHaveLength(2);
+    expect(html).toContain("Show all 7");
+    expect(logTable(list.slice(0, 5), "0.0.9", 5)).not.toContain("Show all");
+  });
   it("sums up trades and holds and links the newest executed trade", () => {
     const at = (x: Partial<Logged>): Logged => ({ ...e, seq: 1, ts: "1700000000.0", ...x });
     const hold = { action: "hold" as const, size: 0, tx: undefined, amt: undefined };

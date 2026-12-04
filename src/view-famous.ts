@@ -13,9 +13,8 @@ export function famousLine(r: { verdict: string; percentile: number; twins: numb
 export async function renderFamous(app: HTMLElement) {
   app.innerHTML =
     `<h1>Famous rules on trial</h1>` +
-    `<p class="lead">Rules traders often repeat, put through the same test as yours: each one is compared with 1,000 random twins, ` +
-    `copies that trade just as often but at random moments. A PASS means it beat 95% of them. ` +
-    `Textbook settings, a 0.1% fee per side, nothing tuned. This shows whether popular advice beats luck.</p><div id="fam"><p class="loading">Loading...</p></div>`;
+    `<p class="lead">Popular trading advice, put through the same luck test as yours. Textbook settings, a 0.1% fee per side, nothing tuned.</p>` +
+    `<div id="fam"><p class="loading">Loading...</p></div>`;
   const box = document.getElementById("fam")!;
   try {
     const list = await famousOnce();
@@ -26,8 +25,8 @@ export async function renderFamous(app: HTMLElement) {
           const r = e.result!;
           return (
             `<li><h2>${esc(e.name)}</h2>` +
-            `<p class="sentence">${esc(describe(e.rule))}</p>` +
             famousLine(r) +
+            `<p class="sentence muted">${esc(describe(e.rule))}</p>` +
             `<p><a href="#/v/${e.hash}">Open full verdict</a></p></li>`
           );
         })

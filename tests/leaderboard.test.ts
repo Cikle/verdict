@@ -41,7 +41,7 @@ describe("daysLeft and boardHtml", () => {
     expect(html).toContain("-5.0%");
     expect(html).toContain("38");
     expect(html).toContain("beta: HTTP 451");
-    expect(html).toContain("A rule gets its verdict once it has 5 trades.");
+    expect(html).toContain("A rule gets its verdict at 5 trades.");
     expect(boardHtml([], [], now)).toContain("No rule is in a forward test yet.");
   });
 
