@@ -67,6 +67,14 @@ Add `--dry-run` to see the hash and message without sending anything. The first 
 
 `contracts/` holds VerdictGate, a Uniswap v4 hook deployed on Sepolia at `0x2875138e705CEAfc4B1c94133c84575E01BA0080`. In a pool that uses it, a wallet can swap only if the Verdict attester marked it PASS for a rule hash; every other swap reverts with `NotPassed`. The demo script `contracts/script/Demo.s.sol` makes a gated pool with two test tokens and swaps from a PASS wallet; a wallet marked FAIL is refused (shown with `cast call`). The Registry page links the gate and the demo swap. Commands and the expected revert: `contracts/README.md`.
 
+Where the Uniswap integration lives:
+
+- The hook: [`contracts/src/VerdictGate.sol`](contracts/src/VerdictGate.sol). `beforeSwap` at [lines 74-83](contracts/src/VerdictGate.sol#L74-L83) reads the strategy from `hookData` (line 80) and reverts `NotPassed` unless it is PASS (line 81). Results are set with `setVerdict` at [line 63](contracts/src/VerdictGate.sol#L63).
+- Address mining with v4-periphery's `HookMiner` (only the `BEFORE_SWAP_FLAG`): [`contracts/script/Deploy.s.sol`](contracts/script/Deploy.s.sol#L23).
+- Gated pool, liquidity and swap through the v4 test routers on Sepolia: [`contracts/script/Demo.s.sol`](contracts/script/Demo.s.sol).
+- Tests on v4-core's `Deployers`: [`contracts/test/VerdictGate.t.sol`](contracts/test/VerdictGate.t.sol), plus a Sepolia fork test, [`contracts/test/DemoFork.t.sol`](contracts/test/DemoFork.t.sol).
+- Developer feedback for Uniswap: [`FEEDBACK.md`](FEEDBACK.md).
+
 The same rule is on ENS: `verdict.eth` on Sepolia has text records `verdict.rule` (the hash), `verdict.result`, `verdict.hedera`, `verdict.gate` and `url`, so anyone can look the verdict up by name (`contracts/script/Ens.s.sol`).
 
 ## Architecture
