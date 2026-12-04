@@ -159,5 +159,78 @@
         }
       ]
     }
+  },
+  {
+    "name": "HBAR buy the dip (forward test, Dec 2026)",
+    "hash": "f8326a460fe77f8af2e90bc4c0017a683ec73bafcd93c3f22458e3c69d77d445",
+    "registered_at": "2026-12-04T14:08:18.885Z",
+    "example": false,
+    "hedera": {
+      "topic_id": "0.0.11720065",
+      "seq": 2,
+      "consensus_timestamp": "1796393298.885026430"
+    },
+    "rule": {
+      "v": 1,
+      "asset": "HBARUSDT",
+      "timeframe": "1h",
+      "window": {
+        "start": "2026-12-04T16:00:00Z",
+        "end": "2027-01-04T00:00:00Z"
+      },
+      "fee_bps": 10,
+      "entry": [
+        {
+          "type": "pct_change",
+          "n": 24,
+          "op": "<",
+          "value": -5
+        }
+      ],
+      "exit": [
+        {
+          "type": "hold_bars",
+          "n": 24
+        }
+      ]
+    }
+  },
+  {
+    "name": "ETH oversold bounce, live (forward test, Dec 2026)",
+    "hash": "7a3644fb22cbeb625d484e25120b991a48a41f853803d97e1d10aa3a944fae30",
+    "registered_at": "2026-12-04T14:08:30.279Z",
+    "example": false,
+    "hedera": {
+      "topic_id": "0.0.11720065",
+      "seq": 3,
+      "consensus_timestamp": "1796393310.279182387"
+    },
+    "rule": {
+      "v": 1,
+      "asset": "ETHUSDT",
+      "timeframe": "1h",
+      "window": {
+        "start": "2026-12-04T16:00:00Z",
+        "end": "2027-01-04T00:00:00Z"
+      },
+      "fee_bps": 10,
+      "entry": [
+        {
+          "type": "rsi",
+          "n": 14,
+          "op": "<",
+          "value": 30
+        }
+      ],
+      "exit": [
+        {
+          "type": "rsi",
+          "n": 14,
+          "op": ">",
+          "value": 55
+        }
+      ],
+      "max_hold_bars": 48
+    }
   }
 ]
