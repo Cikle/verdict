@@ -100,7 +100,9 @@ async function account(): Promise<{ hbar: number; token: number | null }> {
 }
 
 /** Execute a guarded decision. Returns the tx id and the token amount bought or sold. */
-async function swap(d: Decision, associated: boolean): Promise<{ tx: string; amt: number }> {
+const UNCONFIRMED = "amount unconfirmed: minimum out";
+
+async function swap(d: Decision, associated: boolean): Promise<{ tx: string; amt: number; note?: string }> {
   const deadline = Math.floor(Date.now() / 1000) + 600;
   if (d.action === "buy") {
     if (!associated) await (await new TokenAssociateTransaction().setAccountId(me).setTokenIds([TOKEN]).execute(client)).getReceipt(client);
@@ -108,8 +110,13 @@ async function swap(d: Decision, associated: boolean): Promise<{ tx: string; amt
     const min = (await quote(tiny, [sol(WHBAR), sol(TOKEN)])) * BigInt(Math.round((1 - SLIPPAGE) * 1000)) / 1000n;
     const p = new ContractFunctionParameters().addUint256(Number(min)).addAddressArray([sol(WHBAR), sol(TOKEN)]).addAddress(recipient).addUint256(deadline);
     const r = await new ContractExecuteTransaction().setContractId(ROUTER).setGas(1_000_000).setPayableAmount(Hbar.fromTinybars(Number(tiny))).setFunction("swapExactETHForTokens", p).execute(client);
-    const rec = await r.getRecord(client);
-    return { tx: mirrorTx(r.transactionId), amt: Number(lastAmount(Buffer.from(rec.contractFunctionResult?.bytes ?? []).toString("hex"))) };
+    const tx = mirrorTx(r.transactionId); // keep the id before awaiting the record: the buy has executed
+    try {
+      const rec = await r.getRecord(client);
+      return { tx, amt: Number(lastAmount(Buffer.from(rec.contractFunctionResult?.bytes ?? []).toString("hex"))) };
+    } catch {
+      return { tx, amt: Number(min), note: UNCONFIRMED }; // record unavailable: log the minimum out
+    }
   }
   const amt = d.size;
   const min = (await quote(BigInt(amt), [sol(TOKEN), sol(WHBAR)])) * BigInt(Math.round((1 - SLIPPAGE) * 1000)) / 1000n;
@@ -121,7 +128,11 @@ async function swap(d: Decision, associated: boolean): Promise<{ tx: string; amt
     return { tx: mirrorTx(r.transactionId), amt };
   } catch (e) {
     // Don't leave the router with an open allowance.
-    await (await new AccountAllowanceApproveTransaction().approveTokenAllowance(TOKEN, me, AccountId.fromString(ROUTER.toString()), 0).execute(client)).getReceipt(client).catch(() => {});
+    try {
+      await (await new AccountAllowanceApproveTransaction().approveTokenAllowance(TOKEN, me, AccountId.fromString(ROUTER.toString()), 0).execute(client)).getReceipt(client);
+    } catch {
+      // the reset failing must not replace the swap error
+    }
     throw e;
   }
 }
@@ -211,12 +222,12 @@ async function run() {
     if (d.action !== "hold" && !dry) {
       try {
         // Check the message fits before any money moves (worst-case tx and amt), so the post after the swap can't fail on size.
-        encodeLog({ ...entry, tx: "0.0.9999999999-9999999999-999999999", amt: Number.MAX_SAFE_INTEGER });
-        const s = await swap(d, acct.token !== null);
+        encodeLog({ ...entry, guard: d.guard ? `${d.guard}; ${UNCONFIRMED}` : UNCONFIRMED, tx: "0.0.9999999999-9999999999-999999999", amt: Number.MAX_SAFE_INTEGER });
+        const { note, ...s } = await swap(d, acct.token !== null);
         Object.assign(entry, s);
+        if (note) entry.guard = d.guard ? `${d.guard}; ${note}` : note;
         if (d.action === "buy") spent += d.size;
         log.push({ ...entry, seq: 0, ts: String(now / 1000) });
-        acct = await account();
       } catch (e) {
         entry.guard = `swap failed: ${(e as Error).message.slice(0, 120)}`;
       }
@@ -230,6 +241,15 @@ async function run() {
         if (!entry.tx) throw e; // nothing was swapped: the limits are still right, the loop retries
         // A swap with no log line would undercount position and daily spend on the next run: stop.
         console.error(`swap ${entry.tx} went through but logging it failed: ${(e as Error).message}`);
+        process.exit(1);
+      }
+    }
+    if (entry.tx) {
+      // After the swap is logged: a failed refresh must not mark the swap failed, but stale balances would break the limits, so stop.
+      try {
+        acct = await account();
+      } catch (e) {
+        console.error(`swap ${entry.tx} is logged but the balance refresh failed: ${(e as Error).message}`);
         process.exit(1);
       }
     }
