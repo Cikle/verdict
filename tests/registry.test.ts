@@ -5,7 +5,6 @@ import { esc } from "../src/format";
 import { ruleHash } from "../src/hash";
 import { HASH_RE, loadRegistry, verifyRuleText, type RegistryEntry } from "../src/registry";
 import { EXAMPLES } from "../src/examples";
-import { GATE } from "../src/onchain";
 
 const entries = JSON.parse(readFileSync("public/registry.json", "utf8")) as RegistryEntry[];
 
@@ -51,12 +50,6 @@ describe("verify box", () => {
   it("reports bad JSON and invalid rules", async () => {
     expect((await verifyRuleText("{", e.hash)).state).toBe("invalid");
     expect((await verifyRuleText("{}", e.hash)).state).toBe("invalid");
-  });
-});
-
-describe("verify page ENS rule", () => {
-  it("is a registered rule", () => {
-    expect(entries.some((e) => e.hash === GATE.ensRuleHash && e.hedera)).toBe(true);
   });
 });
 

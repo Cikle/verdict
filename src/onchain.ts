@@ -5,10 +5,6 @@ import type { VerdictLabel } from "./twins";
 /** VerdictGate (Uniswap v4 hook) on Sepolia, see contracts/README.md. Wallets, rules and demo swaps: public/gate.json. */
 export const GATE = {
   address: "0x2875138e705CEAfc4B1c94133c84575E01BA0080",
-  /** Registered forward-test rule whose ENS name the Verify page shows. */
-  ensRuleHash: "2b56d5431ba524de7fb9545b116f43a13543819e46bbd93f0b6197a34b9e7846",
-  /** ENS name on Sepolia whose text records carry the registry's records (contracts/script/Ens.s.sol). */
-  ens: "verdict.eth",
 };
 
 /** One wallet the gate knows, with the rule it carries. `hash` and `result` are written by scripts/ens-sync.ts. */

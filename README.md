@@ -126,6 +126,12 @@ Where the Uniswap integration lives:
 
 ENS is how anyone finds and checks Verdict's agent and rules: a name per rule and one for the agent, all under `verdict.eth`.
 
+Why ENS (what breaks without it):
+
+- The agent would trade whatever sits in a JSON file. It trades a rule only if `r-<hash8>.verdict.eth` resolves to exactly that rule's hash, and trades nothing if ENS can't be read ([`scripts/agent.ts` L215-L228](scripts/agent.ts#L215-L228)).
+- Other agents would have no stable way in. From the one name `agent.verdict.eth` they get its MCP endpoint, ERC-8004 id (ENSIP-25), wallet and payment preference (ENSIP-31); the site and the MCP server's `get_agent` read these from ENS too, never from a file.
+- The agent's latest decision would sit only in a Hedera log. With Enhanced Access Control its own key writes `agent.decision` and `agent.hcs` on its name and nothing else; what it does, its wallet and payment records stay owner-only.
+
 | Name | Resolver | Records |
 |---|---|---|
 | `verdict.eth` | `VerdictText` (ours, owner-only) | `verdict.rule`, `verdict.result`, `verdict.hedera`, `verdict.gate`, `url`, `description` for the forward-test rule |
@@ -175,7 +181,7 @@ or open `https://sepolia.app.ens.domains/agent.verdict.eth?tab=records`, or call
 
 Other agents can query Verdict over MCP (Streamable HTTP, stateless, JSON answers) at `https://verdict-84k.pages.dev/api/mcp`. The address is published in `agent.verdict.eth`'s `agent-endpoint[mcp]` record and in its ERC-8004 registration file, so a client that knows only the ENS name can find it.
 
-Three read-only tools, no key needed: `get_verdict` (a rule by hash or by `r-<8 hex>.verdict.eth`: the rule in words, its window, the Hedera registration checked on the mirror node, its forward result from the live `verdict.result` record), `list_rules`, and `get_agent` (ERC-8004 id, decision topic, latest decision from the mirror node, live ENS records). The server does not rerun the 1,000-twin test; the rule's page link in each answer does that in the browser.
+Three read-only tools, no key needed: `get_verdict` (a rule by hash or by `r-<8 hex>.verdict.eth`: the rule in words, its window, the Hedera registration checked on the mirror node, its forward result from the live `verdict.result` record), `list_rules`, and `get_agent` (ERC-8004 id from the ENSIP-25 record, wallet, ENSIP-31 payment preference and the other records, all resolved from `agent.verdict.eth` per call; decision topic and latest decision from the mirror node). The server does not rerun the 1,000-twin test; the rule's page link in each answer does that in the browser.
 
 ```
 curl -s https://verdict-84k.pages.dev/api/mcp -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
@@ -283,7 +289,7 @@ The browser does all the testing. The servers only hold what has to be trusted b
 
 ## Quality
 
-- 264 unit tests (Vitest) on saved candles; forge tests for the hook and the ENS resolver; both run in CI.
+- 263 unit tests (Vitest) on saved candles; forge tests for the hook and the ENS resolver; both run in CI.
 - Lighthouse 12, mobile run, 4 Dec 2026: Performance 92 to 99 and Accessibility 100 on the start, registry and verdict pages; Best practices 100 and SEO 100 on the start page.
 - Keyboard and screen reader: every input has a label, the result area is a polite live region, the current page is marked with `aria-current`.
 
