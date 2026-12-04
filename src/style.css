@@ -138,6 +138,10 @@ select:focus-visible, textarea:focus-visible, input:focus-visible { outline-offs
 .sentence { margin: 0 0 8px; }
 .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 0 48px; border-top: 1px solid var(--line); }
 .facts table { margin: 0; }
+.robust-box { border-top: 1px solid var(--line); padding-top: 20px; }
+.robust-box table.list { margin-top: 8px; }
+#robust-out { margin-top: 16px; }
+.robust-box td.n { white-space: normal; }
 .luck { border-top: 1px solid var(--line); padding: 12px 0; }
 .luck p { margin: 0 0 10px; }
 .luck-count { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }

@@ -2,11 +2,12 @@ import {
   assetOptions, blockList, defaultBlock, draftToRule, emptyDraft, ruleToDraft, timeframeOptions, withDate,
   type Draft, type ListName,
 } from "./builder";
-import { fetchCandles, fromFixture, sliceWindow, type Candle } from "./data";
+import { BAR_MS, fetchCandles, fromFixture, sliceWindow, type Candle } from "./data";
+import { buildRow, covers, nextWindow, robustChecks, SUMMARY_NOTE, summary, type Row } from "./robust";
 import { describe } from "./describe";
 import { EXAMPLES } from "./examples";
 import { explain } from "./explain";
-import { errorList, esc, hashChip, pc, table, verdictHtml } from "./format";
+import { errorList, esc, hashChip, pc, table, verdictHtml, verdictTag } from "./format";
 import { ruleHash } from "./hash";
 import { histogramSvg } from "./histogram";
 import type { IdeaResponse, QA } from "./idea";
@@ -42,6 +43,44 @@ async function candlesFor(rule: Rule): Promise<Candle[]> {
   const s = SAMPLES.find((x) => x.asset === rule.asset && x.timeframe === rule.timeframe);
   if (!s) throw new Error(`There is no saved sample for ${rule.asset} ${rule.timeframe}. Choose "Live from Binance".`);
   return fromFixture((await s.load()).default);
+}
+
+/** Saved sample when it covers the whole window, else a live download. */
+async function robustCandles(rule: Rule): Promise<Candle[]> {
+  const s = saved && SAMPLES.find((x) => x.asset === rule.asset && x.timeframe === rule.timeframe);
+  if (s) {
+    const all = fromFixture((await s.load()).default);
+    if (covers(all, Date.parse(rule.window.start), Date.parse(rule.window.end), BAR_MS[rule.timeframe])) return sliceWindow(all, rule.window);
+  }
+  return sliceWindow(await fetchCandles(rule.asset, rule.timeframe, Date.parse(rule.window.start), Date.parse(rule.window.end)), rule.window);
+}
+
+const rowHtml = (r: Row) =>
+  `<tr><td data-label="Market">${esc(r.label)}<br>${hashChip(r.hash)}</td>` +
+  (r.error || !r.verdict
+    ? `<td data-label="Result" colspan="3" class="muted">Could not run: ${esc(r.error ?? "")}</td>`
+    : `<td data-label="Verdict">${verdictTag(r.verdict)}</td><td data-label="Beat" class="n">${Math.round(r.beat! * 100)}% of twins</td><td data-label="Trades" class="n">${r.trades}</td>`) +
+  `</tr>`;
+
+async function checkRobustness(rule: Rule, out: HTMLElement, btn: HTMLButtonElement) {
+  btn.disabled = true;
+  const now = Date.now();
+  const checks = robustChecks(rule, now);
+  const rows: Row[] = [];
+  const status = (s: string) => (out.innerHTML = `<p class="loading">${esc(s)}</p>` + robustTable(rows));
+  const robustTable = (rs: Row[]) =>
+    rs.length
+      ? `<table class="list robust"><thead><tr><th>Market or period</th><th>Verdict</th><th>Beat</th><th>Trades</th></tr></thead><tbody>${rs.map(rowHtml).join("")}</tbody></table>`
+      : "";
+  for (const [i, c] of checks.entries()) {
+    status(`Running ${i + 1} of ${checks.length}: ${c.label}...`);
+    rows.push(await buildRow(c, robustCandles));
+  }
+  out.innerHTML =
+    `<p class="sentence">${esc(summary(rows))}</p><p class="muted">${esc(SUMMARY_NOTE)}</p>` +
+    robustTable(rows) +
+    `<p class="muted">Same rule each time. Only the market or period changed, so each row has its own hash.${nextWindow(rule, now) === null ? " No later period is shown: the window already reaches today." : ""}</p>`;
+  btn.disabled = false;
 }
 
 function show(out: HTMLElement) {
@@ -89,7 +128,9 @@ async function run() {
       ]) +
       `<div class="about"><p class="sentence">${esc(describe(rule))}</p>` +
       `<p>Rule hash ${hashChip(hash, `#/v/${hash}`)}</p><p class="muted">Tested here, not registered anywhere.</p></div>` +
-      `</div></div>`;
+      `</div><div class="robust-box"><button id="robust" type="button">Check robustness</button><div id="robust-out" aria-live="polite"></div></div></div>`;
+    const rb = $<HTMLButtonElement>("robust");
+    rb.addEventListener("click", () => void checkRobustness(rule, $("robust-out"), rb));
   } catch (e) {
     out.innerHTML = errorList([(e as Error).message]);
   } finally {
