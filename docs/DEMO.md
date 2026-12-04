@@ -36,13 +36,13 @@ Open the site on "Test a rule". Say: "Anyone can show you a backtest that looks 
 4. Point at the Rule JSON box: "The builder writes this JSON. It is the rule, exactly. Paste your own and the builder follows." (Or paste rule A in directly.)
 5. Say: "Long only, fees on both sides, signals read at the close and filled at the next open, so the rule never sees the bar it trades on."
 
-## 3. Run and verdict (60 s)
+## 3. Run and verdict (50 s)
 
 1. Click "Run verdict".
 2. Read the big label: INDISTINGUISHABLE FROM LUCK. Say: "The rule made about 132% and buy and hold made 102%. That looks like a win."
 3. Point at the histogram: "These are 1,000 random twins: same number of trades, same holding lengths, random timing. The marked line is the real rule. It beat 80% of them. To count as more than luck it needs 95%."
 4. Say: "The verdict is seeded by the rule's hash, so anyone running this rule gets the same answer."
-5. Optional contrast: change both 50s to 20, click Run. FAIL, beats 43% of twins.
+Only if time is left over at the end: change both 50s to 20, click Run. FAIL, beats 43% of twins.
 
 ## 4. Verify box and registry (40 s)
 
@@ -51,9 +51,16 @@ Open the site on "Test a rule". Say: "Anyone can show you a backtest that looks 
 3. In the Verify box on that page, paste the rule JSON shown on the page and click Verify. It confirms the rule matches the hash. Then change one number and click Verify again: it says "No match" and shows the different hash.
 4. Say: "Spacing and key order don't matter. Any real change does."
 
-## 5. What's next (20 s)
+## 5. On-chain gate (20 s)
 
-Say: "Next, the hash gets registered on Hedera so the timestamp can't be argued with, rules get ENS names, a Uniswap v4 gate can allow only strategies that passed, and an AI helper turns an idea in plain words into a rule."
+1. Scroll to "On-chain gate" under the registry list.
+2. Say: "This Uniswap v4 hook on Sepolia lets a wallet swap only if Verdict marked it PASS."
+3. Click "See the swap on Etherscan": the PASS wallet's swap went through.
+4. Say: "A wallet marked FAIL gets NotPassed and the swap never happens." If asked, show the `cast call` and its revert from contracts/README.md.
+
+## 6. What's next (10 s)
+
+Say: "Next, rules get ENS names and the gate moves from testnet to mainnet."
 
 ## Pre-demo checklist
 

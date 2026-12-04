@@ -198,6 +198,7 @@ table { width: 100%; border-collapse: collapse; margin: 16px 0; }
 th, td { text-align: left; padding: 10px 12px 10px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
 table.kv th { font-weight: 400; color: var(--muted); }
 table.kv td { font-family: var(--mono); font-variant-numeric: tabular-nums; text-align: right; padding-right: 0; white-space: nowrap; }
+table.kv.gate td { white-space: normal; overflow-wrap: anywhere; }
 table.list { font-size: 14px; }
 table.list thead th { font-size: 13px; font-weight: 500; color: var(--muted); border-bottom: 1px solid var(--line-2); }
 table.list tbody tr:hover { background: #ffffff05; }

@@ -63,6 +63,10 @@ HEDERA_ENV_FILE=<path to env file> npx vite-node scripts/register.ts rule.json "
 
 Add `--dry-run` to see the hash and message without sending anything. The first run creates the topic and saves it in `public/hedera.json`; later runs reuse it. The entry is appended to `public/registry.json`.
 
+## On-chain gate (Uniswap v4, Sepolia)
+
+`contracts/` holds VerdictGate, a Uniswap v4 hook deployed on Sepolia at `0x2875138e705CEAfc4B1c94133c84575E01BA0080`. In a pool that uses it, a wallet can swap only if the Verdict attester marked it PASS for a rule hash; every other swap reverts with `NotPassed`. The demo script `contracts/script/Demo.s.sol` makes a gated pool with two test tokens and swaps from a PASS wallet; a wallet marked FAIL is refused (shown with `cast call`). The Registry page links the gate and the demo swap. Commands and the expected revert: `contracts/README.md`.
+
 ## Layout
 
 - `src/main.ts`: hash router for the three pages.
@@ -82,6 +86,7 @@ Add `--dry-run` to see the hash and message without sending anything. The first 
 - `src/histogram.ts`: SVG histogram of twin returns.
 - `src/registry.ts`: registry loading and hash verification.
 - `src/hedera.ts`: registry message format and the mirror node check (no SDK).
+- `src/onchain.ts`: the gate's Sepolia addresses and demo swap tx, and the "On-chain gate" section of the Registry page.
 - `functions/api/idea.ts`: the AI helper, a Cloudflare Pages Function. It sends the idea to Claude with a fixed JSON schema, then runs the answer through the same validator as a hand-written rule, so the model can never produce a rule the app would not accept. `src/idea.ts` holds the prompt, schema and checks.
 - `scripts/register.ts`: Hedera registration (the SDK is used here only).
 - `src/format.ts`: HTML escaping and number formatting.
@@ -97,4 +102,4 @@ The rule format and validator, the hash, the backtester, the twin test and verdi
 ## Roadmap
 
 - ENS names for registered rules (#7).
-- Uniswap v4 gate that only allows a strategy that passed (#8).
+- Uniswap v4 gate on mainnet; today it runs on Sepolia (#8).

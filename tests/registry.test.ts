@@ -5,6 +5,7 @@ import { esc } from "../src/format";
 import { ruleHash } from "../src/hash";
 import { HASH_RE, loadRegistry, verifyRuleText, type RegistryEntry } from "../src/registry";
 import { EXAMPLES } from "../src/examples";
+import { GATE, gateHtml } from "../src/onchain";
 
 const entries = JSON.parse(readFileSync("public/registry.json", "utf8")) as RegistryEntry[];
 
@@ -50,6 +51,14 @@ describe("verify box", () => {
   it("reports bad JSON and invalid rules", async () => {
     expect((await verifyRuleText("{", e.hash)).state).toBe("invalid");
     expect((await verifyRuleText("{}", e.hash)).state).toBe("invalid");
+  });
+});
+
+describe("on-chain gate section", () => {
+  it("names a registered rule and hides the swap link until it is set", () => {
+    expect(entries.some((e) => e.hash === GATE.ruleHash && e.hedera)).toBe(true);
+    expect(gateHtml({ ...GATE, swapTx: "" })).not.toContain("/tx/");
+    expect(gateHtml({ ...GATE, swapTx: "0xabc" })).toContain("https://sepolia.etherscan.io/tx/0xabc");
   });
 });
 
