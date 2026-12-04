@@ -36,13 +36,13 @@ Open the site on "Test a rule". Say: "Anyone can show you a backtest that looks 
 4. Point at the Rule JSON box: "The builder writes this JSON. It is the rule, exactly. Paste your own and the builder follows." (Or paste rule A in directly.)
 5. Say: "Long only, fees on both sides, signals read at the close and filled at the next open, so the rule never sees the bar it trades on."
 
-## 3. Run and verdict (60 s)
+## 3. Run and verdict (50 s)
 
 1. Click "Run verdict".
 2. Read the big label: INDISTINGUISHABLE FROM LUCK. Say: "The rule made about 132% and buy and hold made 102%. That looks like a win."
 3. Point at the histogram: "These are 1,000 random twins: same number of trades, same holding lengths, random timing. The marked line is the real rule. It beat 80% of them. To count as more than luck it needs 95%."
 4. Say: "The verdict is seeded by the rule's hash, so anyone running this rule gets the same answer."
-5. Optional contrast: change both 50s to 20, click Run. FAIL, beats 43% of twins.
+Only if time is left over at the end: change both 50s to 20, click Run. FAIL, beats 43% of twins.
 
 ## 4. Verify box and registry (40 s)
 

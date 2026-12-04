@@ -51,19 +51,21 @@ export LIQ_ROUTER=0x0C478023803a644c94c4CE1C1e7b9A087e411B0A
 export FAIL_ADDR=<any address that is not the owner>
 
 # 1. PASS: two test tokens, a pool gated by GATE, liquidity, setVerdict(owner, rule, true), one swap (about 2.4M gas)
-forge script script/Demo.s.sol --root contracts --rpc-url https://ethereum-sepolia-rpc.publicnode.com --broadcast
+forge script contracts/script/Demo.s.sol --root contracts --rpc-url https://ethereum-sepolia-rpc.publicnode.com --broadcast
 # 2. FAIL: setVerdict(FAIL_ADDR, rule, false)
-forge script script/Demo.s.sol --sig "markFail()" --root contracts --rpc-url https://ethereum-sepolia-rpc.publicnode.com --broadcast
+forge script contracts/script/Demo.s.sol --sig "markFail()" --root contracts --rpc-url https://ethereum-sepolia-rpc.publicnode.com --broadcast
 ```
 
 Step 1 logs `token0`, `token1`, the pool id and the swap amounts. The gate reads the strategy from `tx.origin` (empty `hookData`), since at the PoolManager the caller is the router.
 
-3. FAIL swap, simulated (a reverting tx can't be broadcast). Put the `token0`/`token1` from step 1 in the pool key:
+Live run on Sepolia (4 Dec 2026): token0 `0x9aa2Ee2f59272aA53c443d409c3f50deb3fa9FE5`, token1 `0xbEa8a06768271E2CBB43CCAfef98668EbF9Fe9Da`, PASS swap [`0x5bc6f27d…`](https://sepolia.etherscan.io/tx/0x5bc6f27deddca800d081cffc3a2e9f8be9a3907eadafd0d07b1b4a5432aefd44), FAIL wallet `0x000000000000000000000000000000000000fA11` marked in [`0xd9b6c8b0…`](https://sepolia.etherscan.io/tx/0xd9b6c8b06b990d579eaf3c28972b59c6b2f0377443859d0940cbc335371ec846).
+
+3. FAIL swap, simulated (a reverting tx can't be broadcast). The pool key below is the live demo pool; for your own run, put the `token0`/`token1` from step 1 in it:
 
 ```
 cast call --from $FAIL_ADDR 0x9B6b46e2c869aa39918Db7f52f5557FE577B6eEe \
   "swap((address,address,uint24,int24,address),(bool,int256,uint160),(bool,bool),bytes)" \
-  "(<token0>,<token1>,3000,60,0x2875138e705CEAfc4B1c94133c84575E01BA0080)" \
+  "(0x9aa2Ee2f59272aA53c443d409c3f50deb3fa9FE5,0xbEa8a06768271E2CBB43CCAfef98668EbF9Fe9Da,3000,60,0x2875138e705CEAfc4B1c94133c84575E01BA0080)" \
   "(true,-1000000000000000,4295128740)" "(false,false)" 0x \
   --rpc-url https://ethereum-sepolia-rpc.publicnode.com
 ```

@@ -6,7 +6,7 @@ export const GATE = {
   passStrategy: "0x7FC760C37Bf92B1784462B64582b4B722cD04878",
   ruleHash: "2b56d5431ba524de7fb9545b116f43a13543819e46bbd93f0b6197a34b9e7846",
   /** Sepolia tx hash of the demo PASS swap; the row is hidden while empty. */
-  swapTx: "",
+  swapTx: "0x5bc6f27deddca800d081cffc3a2e9f8be9a3907eadafd0d07b1b4a5432aefd44",
 };
 
 const ETHERSCAN = "https://sepolia.etherscan.io";
