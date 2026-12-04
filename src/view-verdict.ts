@@ -122,7 +122,7 @@ const isDemo = (e: RegistryEntry) => !e.hedera && !e.result && !e.example;
 function entryHtml(e: RegistryEntry): string {
   const head = `<h1>${esc(e.name)}${e.example ? ' <span class="tag">example</span>' : ""}</h1>`;
   const verdict = e.hedera
-    ? `<p class="loading">Running the forward test on candles since ${esc(e.registered_at!.slice(0, 10))}...</p>`
+    ? `<p class="loading">Running the forward test on candles since ${esc(forwardStart(e).slice(0, 10))}...</p>`
     : e.result
       ? resultHtml(e, e.result)
       : "";
