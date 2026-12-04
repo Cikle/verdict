@@ -25,12 +25,6 @@ const actionCell = (e: Logged, ctopic: string) => {
   return `<strong>${esc(actionText(e))}</strong>${tx}${call ? `<br><span class="muted">Critic: ${call}</span>` : ""}`;
 };
 
-// The critic's first reviews of a trade on testnet, 4 Dec 2026 (consensus timestamps of its HCS messages).
-const CRITIC_PROOF = [
-  ["demo buy of 3 HBAR", "1796422332.675002410"],
-  ["demo sell of the position", "1796422396.957190104"],
-] as const;
-
 const replayed = (iso: string) => `replayed at ${iso.slice(0, 16).replace("T", " ")}, not live`;
 
 /** One line above the log: what the listed decisions add up to, and the newest executed trade. */
@@ -452,9 +446,8 @@ export async function renderAgent(app: HTMLElement) {
     box.innerHTML =
       `<p class="sentence">Topic <a href="https://hashscan.io/testnet/topic/${esc(topic)}" target="_blank" rel="noopener">${esc(topic)}</a> on Hedera testnet, latest 25 decisions.${list[0] ? ` ${esc(freshness(list[0].ts, Date.now()))}` : ""}</p>` +
       (ctopic
-        ? `<p class="sentence">A second agent, the critic, re-checks every decision against its own read of the log, balances, verdict and signal before any swap, and posts concur or veto to topic ` +
-          `<a href="https://hashscan.io/testnet/topic/${esc(ctopic)}" target="_blank" rel="noopener">${esc(ctopic)}</a>. A veto stops the trade. ` +
-          `First reviews of trades, both concur: ${CRITIC_PROOF.map(([what, ts]) => `<a href="https://hashscan.io/testnet/transaction/${ts}" target="_blank" rel="noopener">${what}</a>`).join(", ")}.</p>`
+        ? `<p class="sentence">A second agent, the critic, checks every decision before any swap and can veto it (topic ` +
+          `<a href="https://hashscan.io/testnet/topic/${esc(ctopic)}" target="_blank" rel="noopener">${esc(ctopic)}</a>).</p>`
         : "") +
       (list.length ? logSummary(list) : "") +
       logTable(list, topic, 5, ctopic);
