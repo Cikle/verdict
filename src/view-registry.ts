@@ -1,5 +1,9 @@
 import { describe } from "./describe";
-import { esc, hashChip, verdictTag } from "./format";
+import { wholePct } from "./explain";
+import { errorList, esc, hashChip, pc, verdictTag } from "./format";
+import { daysLeft, rankBoard, type BoardRow } from "./leaderboard";
+import { MIN_TRADES } from "./twins";
+import { forwardRow } from "./view-verdict";
 import { RULE_KEYS } from "./ens";
 import { fillEns, gateHtml } from "./onchain";
 import { registryOnce, type RegistryEntry } from "./registry";
@@ -33,13 +37,58 @@ const skeleton = () =>
   `<tr>${'<td><span class="sk"></span></td>'.repeat(6)}</tr>`.repeat(3) +
   `</tbody></table>`;
 
+const BOARD_HEAD = `<thead><tr><th>Rule</th><th>Trades</th><th>Return</th><th>Buy and hold</th><th>Days left</th><th>Verdict</th></tr></thead>`;
+const BOARD_NOTE = `<p class="muted">Forward tests run on candles after registration. A rule needs ${MIN_TRADES} trades before it gets a verdict.</p>`;
+
+export function boardHtml(rows: BoardRow[], errors: string[], nowMs: number): string {
+  const body = rankBoard(rows)
+    .map((r) => {
+      const e = r.entry;
+      const verdict = r.verdict
+        ? verdictTag(r.verdict) + (r.percentile === undefined ? "" : ` <span class="muted">${esc(wholePct(r.percentile))}</span>`)
+        : `<span class="muted">Open</span>`;
+      return (
+        `<tr><td data-label="Rule">${esc(e.name)}<br>${hashChip(e.hash, `#/v/${e.hash}`)}</td>` +
+        `<td data-label="Trades" class="n">${r.trades} of ${MIN_TRADES}</td>` +
+        `<td data-label="Return" class="n">${r.ret === null ? "none yet" : esc(pc(r.ret))}</td>` +
+        `<td data-label="Buy and hold" class="n">${r.hold === null ? "none yet" : esc(pc(r.hold))}</td>` +
+        `<td data-label="Days left" class="n">${r.closed ? "closed" : daysLeft(e, nowMs)}</td>` +
+        `<td data-label="Verdict">${verdict}</td></tr>`
+      );
+    })
+    .join("");
+  return (
+    `<h2>Live forward tests</h2>` +
+    (rows.length ? `<table class="list board">${BOARD_HEAD}<tbody>${body}</tbody></table>` : errors.length ? "" : `<p>No rule is in a forward test yet.</p>`) +
+    (errors.length ? errorList(errors) : "") +
+    BOARD_NOTE
+  );
+}
+
+async function fillBoard(slot: HTMLElement, list: RegistryEntry[]) {
+  const live = list.filter((e) => e.hedera && e.registered_at);
+  if (live.length === 0) return void (slot.innerHTML = boardHtml([], [], Date.now()));
+  const now = Date.now();
+  const res = await Promise.allSettled(live.map((e) => forwardRow(e, now)));
+  const rows: BoardRow[] = [];
+  const errors: string[] = [];
+  res.forEach((r, i) => (r.status === "fulfilled" ? rows.push(r.value) : errors.push(`${live[i]!.name}: ${(r.reason as Error).message}`)));
+  slot.innerHTML = boardHtml(rows, errors, now);
+}
+
 export async function renderRegistry(app: HTMLElement) {
-  app.innerHTML = `<h1>Registry</h1><p class="lead">Rules that were frozen with a hash before they were tested. Open one to see everything about it and to check a rule against its hash.</p><div id="reg">${skeleton()}</div>${gateHtml()}`;
+  app.innerHTML =
+    `<h1>Registry</h1><p class="lead">Rules that were frozen with a hash before they were tested. Open one to see everything about it and to check a rule against its hash.</p>` +
+    `<div id="board" aria-live="polite"><h2>Live forward tests</h2><p class="muted">Loading the live candles…</p></div><div id="reg">${skeleton()}</div>${gateHtml()}`;
   const ens = app.querySelector<HTMLElement>(".ens-live");
   if (ens) void fillEns(ens, ens.dataset.ens!, RULE_KEYS, "ENS name");
   const box = document.getElementById("reg")!;
   try {
-    box.innerHTML = registryTable(await registryOnce());
+    const list = await registryOnce();
+    box.innerHTML = registryTable(list);
+    await fillBoard(document.getElementById("board")!, list).catch((e) => {
+      document.getElementById("board")!.innerHTML = `<h2>Live forward tests</h2>${errorList([(e as Error).message])}`;
+    });
   } catch (e) {
     box.innerHTML = `<ul class="err"><li>${esc((e as Error).message)}</li></ul>`;
   }
