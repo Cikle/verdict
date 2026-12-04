@@ -93,9 +93,10 @@ export function gateHtml(g: GateData, live: OnChainVerdict[] | null | Error): st
     })
     .join("");
   return (
-    `<h2>On-chain gate</h2>` +
-    `<p class="lead">VerdictGate is a Uniswap v4 hook on Sepolia testnet. In a pool that uses it, a wallet can swap only if its Verdict result is PASS; any other swap is refused with <code>NotPassed</code>. ` +
-    `Each wallet below carries one rule. Its verdict is computed by this site's own engine and written to the hook by <code>scripts/ens-sync.ts</code>. The last column is read live from the hook on Sepolia.</p>` +
+    `<h2>Uniswap gate: only PASS rules may swap</h2>` +
+    `<p class="lead">VerdictGate is a Uniswap v4 hook: a small contract the pool asks before every swap. It lets a wallet swap only if that wallet's rule has a PASS; ` +
+    `any other swap is refused. Below: two test wallets, one PASS and one FAIL, and their two swaps on Sepolia (Ethereum's test network). ` +
+    `The last column is read live from the contract.</p>` +
     `<table class="list gate-wallets">${head}<tbody>${rows}</tbody></table>` +
     `<table class="kv gate"><tbody>` +
     row("Gate contract", ext(`${ETHERSCAN}/address/${g.address}`, g.address)) +
@@ -110,7 +111,7 @@ export async function fillGate(slot: HTMLElement, load = loadGate, read = readGa
   try {
     g = await load();
   } catch (e) {
-    slot.innerHTML = `<h2>On-chain gate</h2><ul class="err"><li>${esc((e as Error).message)}</li></ul>`;
+    slot.innerHTML = `<h2>Uniswap gate: only PASS rules may swap</h2><ul class="err"><li>${esc((e as Error).message)}</li></ul>`;
     return;
   }
   slot.innerHTML = gateHtml(g, null);
@@ -124,8 +125,15 @@ export async function fillGate(slot: HTMLElement, load = loadGate, read = readGa
 const ensApp = (name: string) => `https://sepolia.app.ens.domains/${name}?tab=records`;
 
 /** An ENS name and its records as read from Sepolia; `records` null while loading, Error if the read failed. */
-export function ensHtml(name: string, records: Record<string, string> | null | Error, heading = "Name"): string {
-  const head = `${heading ? `<h2>${esc(heading)}</h2>` : ""}<p class="lead">${ext(ensApp(name), name)} on ENS (Sepolia). Records resolved live from Sepolia through the ENS UniversalResolver, not copied from this site.</p>`;
+const ruleLead = (name: string) =>
+  `${ext(ensApp(name), name)} on ENS. Its text records (small public notes on the name) hold the rule's hash, its result and where it was timestamped on Hedera, ` +
+  `so other agents can look the rule up by name. Read live from ENS on Sepolia, Ethereum's test network, not copied from this site.`;
+const agentLead = (name: string) =>
+  `The agent's ENS name is ${ext(ensApp(name), name)}. Its text records (small public notes on the name) say what it does, ` +
+  `its wallet, its latest decision and where other agents can reach it, so anyone can look it up and check it. Every row is read live from ENS on Sepolia, Ethereum's test network.`;
+
+export function ensHtml(name: string, records: Record<string, string> | null | Error, heading = "Name", lead = ruleLead(name)): string {
+  const head = `${heading ? `<h2>${esc(heading)}</h2>` : ""}<p class="lead">${lead}</p>`;
   if (records === null) return head + `<p class="loading">Reading ${esc(name)} from Sepolia...</p>`;
   if (records instanceof Error) return head + `<p class="muted">Couldn't read ENS right now (${esc(records.message)}). Try again in a minute; this says nothing about the records.</p>`;
   const set = Object.entries(records).filter(([, v]) => v);
@@ -149,8 +157,8 @@ const none = `<span class="muted">not set</span>`;
 
 /** Every record of the agent name, decoded: ENSIP-25/26/28/31, addr, and the agent's own decision records. */
 export function agentEnsHtml(name: string, r: AgentRecords | null | Error, heading = "Agent identity"): string {
-  if (!r || r instanceof Error) return ensHtml(name, r, heading);
-  const head = `${heading ? `<h2>${esc(heading)}</h2>` : ""}<p class="lead">${ext(ensApp(name), name)} on ENS (Sepolia). Every row is resolved live from Sepolia through the ENS UniversalResolver; the ERC-8004 id is read from the ENSIP-25 record key.</p>`;
+  if (!r || r instanceof Error) return ensHtml(name, r, heading, agentLead(name));
+  const head = `${heading ? `<h2>${esc(heading)}</h2>` : ""}<p class="lead">${agentLead(name)}</p>`;
   const t = r.texts;
   const reg = r.registration;
   const ID = "ERC-8004 agent id (ENSIP-25)";
@@ -189,7 +197,7 @@ export function agentEnsHtml(name: string, r: AgentRecords | null | Error, headi
     rec("Description", "description", txt("description", prose)) +
     rec("What it does (ENSIP-26)", "agent-context", txt("agent-context", prose)) +
     rec("Endpoint", "agent-endpoint[web]", txt("agent-endpoint[web]", link)) +
-    rec("MCP endpoint", "agent-endpoint[mcp]", txt("agent-endpoint[mcp]", link)) +
+    rec("MCP endpoint (where AI tools ask Verdict about rules)", "agent-endpoint[mcp]", txt("agent-endpoint[mcp]", link)) +
     rec("Website", "url", txt("url", link)) +
     `</tbody></table>`
   );

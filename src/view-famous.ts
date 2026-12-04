@@ -13,9 +13,9 @@ export function famousLine(r: { verdict: string; percentile: number; twins: numb
 export async function renderFamous(app: HTMLElement) {
   app.innerHTML =
     `<h1>Famous rules on trial</h1>` +
-    `<p class="lead">Rules traders repeat. Here is how each did against chance. Every rule was frozen with a hash, run on saved candles, ` +
-    `and compared with 1,000 random twins that trade as often and stay in the market as long. Beating 95% of the twins is the bar. ` +
-    `These are the textbook versions of each rule, with the usual settings and a 0.1% fee per side. Nothing was tuned.</p><div id="fam"><p class="loading">Loading...</p></div>`;
+    `<p class="lead">Rules traders often repeat, put through the same test as yours: each one is compared with 1,000 random twins, ` +
+    `copies that trade just as often but at random moments. A PASS means it beat 95% of them. ` +
+    `Textbook settings, a 0.1% fee per side, nothing tuned. This shows whether popular advice beats luck.</p><div id="fam"><p class="loading">Loading...</p></div>`;
   const box = document.getElementById("fam")!;
   try {
     const list = await famousOnce();
