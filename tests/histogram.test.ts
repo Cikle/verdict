@@ -24,6 +24,21 @@ describe("histogramSvg", () => {
     expect(histogramSvg(twins, 1)).toContain('class="pass-zone"');
   });
 
+  it("live build: bars only while twins are missing, sized toward their final height; all marks once complete", () => {
+    const twins = Array.from({ length: 1000 }, (_, i) => i / 1000);
+    const part = histogramSvg(twins.slice(0, 500), 0.5, 1000);
+    expect(part).toContain('class="hist live"');
+    expect(part).not.toContain('class="real"');
+    expect(part).not.toContain("pass-zone");
+    const height = (svg: string) => Math.max(...[...svg.matchAll(/<rect x="[^"]*" y="[^"]*" width="[^"]*" height="([\d.]+)"/g)].map((m) => Number(m[1])));
+    expect(height(part)).toBeCloseTo(height(histogramSvg(twins, 0.5)) / 2, 0); // half the twins, half the height
+    const full = histogramSvg(twins, 0.5, 1000);
+    expect(full).toContain('class="hist live"');
+    expect(full).toContain('class="real"');
+    expect(full).toContain("median +50%");
+    expect(histogramSvg([], 0, 1000)).toContain("<svg");
+  });
+
   it("does not break when every twin equals the real return", () => {
     expect(histogramSvg([0.1, 0.1], 0.1)).toContain("<svg");
   });
