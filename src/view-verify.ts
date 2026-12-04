@@ -2,7 +2,7 @@ import { fetchLog, type Logged } from "./agent";
 import { AGENT_KEYS, AGENT_NAME, parseName, resolveRule, RULE_KEYS, ruleName } from "./ens";
 import { esc, hashChip } from "./format";
 import { consensusToIso, TOPIC_RE } from "./hedera";
-import { erc8004Url, ETHERSCAN, fillAgentEns, fillEns, GATE } from "./onchain";
+import { erc8004Url, ETHERSCAN, fillAgentEns, fillEns, GATE, loadGate, txLink } from "./onchain";
 import { registryOnce } from "./registry";
 
 const link = (href: string, text: string) => `<a href="${esc(href)}" target="_blank" rel="noopener">${esc(text)}</a>`;
@@ -36,7 +36,7 @@ function wireLookup(form: HTMLFormElement, input: HTMLInputElement, out: HTMLEle
     const id = ++n; // a newer lookup wins
     const name = parseName(input.value);
     if (!name) {
-      out.innerHTML = `<p class="st no">That is not an ENS name. Try one like ${esc(ruleName(GATE.ruleHash))}.</p>`;
+      out.innerHTML = `<p class="st no">That is not an ENS name. Try one like ${esc(ruleName(GATE.ensRuleHash))}.</p>`;
       return;
     }
     out.innerHTML = `<p class="loading">Resolving ${esc(name)} on Sepolia...</p>`;
@@ -64,7 +64,7 @@ export async function renderVerify(app: HTMLElement) {
     CLAIMS.map((c) => `<tr><th scope="row">${esc(c.claim)}</th><td><div data-slot="${c.id}" aria-live="polite"><span class="loading">Reading...</span></div></td></tr>`).join("") +
     `</tbody></table>` +
     `<h2>Look up a rule by name</h2><p class="lead">Type a rule's ENS name. Verdict resolves its <code>verdict.rule</code> record on Sepolia, checks that it fits the name, and finds the rule.</p>` +
-    `<form id="name-form"><label>ENS name<input id="name-in" value="${esc(ruleName(GATE.ruleHash))}" autocomplete="off" spellcheck="false" autocapitalize="off"></label>` +
+    `<form id="name-form"><label>ENS name<input id="name-in" value="${esc(ruleName(GATE.ensRuleHash))}" autocomplete="off" spellcheck="false" autocapitalize="off"></label>` +
     `<button type="submit" class="primary">Resolve</button></form><div id="name-out" aria-live="polite"></div>`;
   wireLookup(app.querySelector("#name-form")!, app.querySelector("#name-in")!, app.querySelector("#name-out")!);
   // Looked up once, so a later load of #/verify can never receive this load's writes.
@@ -76,7 +76,7 @@ export async function renderVerify(app: HTMLElement) {
   };
   const agentEns = slot("agent-ens");
   const ruleEns = slot("rule-ens");
-  const name = ruleName(GATE.ruleHash);
+  const name = ruleName(GATE.ensRuleHash);
 
   // ENS and ERC-8004 reads run in parallel with the Hedera ones.
   const tasks: Promise<void>[] = [];
@@ -126,12 +126,11 @@ export async function renderVerify(app: HTMLElement) {
     })(),
   );
 
-  put(
-    "gate",
-    [
-      link(`${ETHERSCAN}/address/${GATE.address}`, "Gate contract"),
-      ...GATE.swaps.map((s) => link(`${ETHERSCAN}/tx/${s.tx}`, s.label)),
-    ].join("<br>"),
+  tasks.push(
+    (async () => {
+      const swaps = await loadGate().then((g) => g.swaps, () => []);
+      put("gate", [link(`${ETHERSCAN}/address/${GATE.address}`, "Gate contract"), ...swaps.map((s) => txLink(s.tx, s.label))].join("<br>"));
+    })(),
   );
 
   await Promise.all(tasks);

@@ -1,0 +1,101 @@
+{
+  "address": "0x2875138e705CEAfc4B1c94133c84575E01BA0080",
+  "pool": {
+    "router": "0x9B6b46e2c869aa39918Db7f52f5557FE577B6eEe",
+    "token0": "0x9aa2Ee2f59272aA53c443d409c3f50deb3fa9FE5",
+    "token1": "0xbEa8a06768271E2CBB43CCAfef98668EbF9Fe9Da",
+    "fee": 3000,
+    "tickSpacing": 60
+  },
+  "strategies": [
+    {
+      "wallet": "0x7FC760C37Bf92B1784462B64582b4B722cD04878",
+      "name": "Demo: ETH 4h above its 30-bar average",
+      "note": "The agent's demo rule: the only PASS among 99 simple rules searched.",
+      "rule": {
+        "v": 1,
+        "asset": "ETHUSDT",
+        "timeframe": "4h",
+        "window": {
+          "start": "2024-01-01T00:00:00Z",
+          "end": "2024-07-01T00:00:00Z"
+        },
+        "fee_bps": 10,
+        "entry": [
+          {
+            "type": "price_vs_sma",
+            "n": 30,
+            "side": "above"
+          }
+        ],
+        "exit": [
+          {
+            "type": "price_vs_sma",
+            "n": 30,
+            "side": "below"
+          }
+        ]
+      },
+      "hash": "09e24be42c33607183a675f948dc15d9e716fc61bee0e589df2490cafc35b5dc",
+      "result": {
+        "verdict": "PASS",
+        "percentile": 0.959,
+        "trades": 43
+      },
+      "setTx": "0xe9d59a996e37341d69435d0addb73283bc6742b5aede37700bd11cc28a551872"
+    },
+    {
+      "wallet": "0x6c859a580bd3d7b80311f6c1cbe035606722b31b",
+      "name": "Example: ETH oversold bounce",
+      "note": "A second wallet for the FAIL case. Rule from the registry examples.",
+      "rule": {
+        "v": 1,
+        "asset": "ETHUSDT",
+        "timeframe": "4h",
+        "window": {
+          "start": "2024-01-01T00:00:00Z",
+          "end": "2024-07-01T00:00:00Z"
+        },
+        "fee_bps": 10,
+        "entry": [
+          {
+            "type": "rsi",
+            "n": 14,
+            "op": "<",
+            "value": 30
+          }
+        ],
+        "exit": [
+          {
+            "type": "rsi",
+            "n": 14,
+            "op": ">",
+            "value": 55
+          }
+        ],
+        "max_hold_bars": 30
+      },
+      "hash": "4b6f97edf4323f1a21932fbc9113d581d189d687f701739c9ce96bee01b65e92",
+      "result": {
+        "verdict": "FAIL",
+        "percentile": 0.277,
+        "trades": 7
+      },
+      "setTx": "0x9c81f41cc0840050ebc741d229c19a557b38ef2f713df7a569cfa858943f5668"
+    }
+  ],
+  "swaps": [
+    {
+      "label": "PASS wallet swaps, allowed",
+      "wallet": "0x7FC760C37Bf92B1784462B64582b4B722cD04878",
+      "tx": "0xe3db7db83f5de8171b369dea4b0339e0372563fce2c84e8e23ac7559cb496a1c",
+      "ok": true
+    },
+    {
+      "label": "FAIL wallet swaps, refused",
+      "wallet": "0x6c859a580bd3d7b80311f6c1cbe035606722b31b",
+      "tx": "0xb41aad06d0f341bae3c159c32e6feb6cc58909ab1018f0d2157f97f210a8bfa6",
+      "ok": false
+    }
+  ]
+}

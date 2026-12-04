@@ -110,7 +110,7 @@ const isRevert = (e: { code?: number; message: string }) => e.code === 3 || /rev
 /** eth_call batch in one HTTP request. A reverted call (no resolver, unknown name) gives null; any other per-call error (rate limit, batch limit) or a missing answer throws. */
 export async function ethCalls(calls: { to: string; data: string }[], rpc = SEPOLIA_RPC, fetchFn: typeof fetch = fetch): Promise<(string | null)[]> {
   const body = calls.map((c, id) => ({ jsonrpc: "2.0", id, method: "eth_call", params: [c, "latest"] }));
-  const res = await fetchFn(rpc, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const res = await fetchFn(rpc, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(10_000) });
   if (!res.ok) throw new Error(`Sepolia RPC answered HTTP ${res.status}`);
   const out = (await res.json()) as RpcRes[] | RpcRes;
   if (!Array.isArray(out)) throw new Error(out.error?.message ?? "Sepolia RPC error");

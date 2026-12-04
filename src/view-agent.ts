@@ -1,4 +1,4 @@
-import { DEMO, MAX_DAY_HBAR, MAX_TRADE_HBAR, RESERVE_HBAR, fetchLog, guard, guardSteps, liveSignal, readDecide, type DecideResponse, type Decision, type Facts, type Logged, type Signal } from "./agent";
+import { DEMO, MAX_DAY_HBAR, MAX_TRADE_HBAR, RESERVE_HBAR, fetchLog, fetchTrades, guard, guardSteps, liveSignal, readDecide, type DecideResponse, type Decision, type Facts, type Logged, type Signal } from "./agent";
 import { BAR_MS, fetchCandles, sliceWindow, type Candle } from "./data";
 import { esc, hashChip, pc, verdictTag } from "./format";
 import { ruleHash } from "./hash";
@@ -63,6 +63,31 @@ export function logTable(list: Logged[], topic: string): string {
     )
     .join("");
   return `<table class="list">${HEAD}<tbody>${rows}</tbody></table>`;
+}
+
+/** Executed trades only, every one the agent made, with the swap tx and what the guardrails did. */
+export function tradesTable(trades: Logged[], topic: string): string {
+  if (trades.length === 0) return "<p>The agent has not executed a trade yet. Every decision so far was a hold.</p>";
+  const rows = trades
+    .map(
+      (e) =>
+        `<tr>` +
+        `<td data-label="Time" class="n"><a href="https://hashscan.io/testnet/topic/${esc(topic)}/message/${e.seq}" target="_blank" rel="noopener">${esc(consensusToIso(e.ts).replace("T", " ").slice(0, 16))}</a></td>` +
+        `<td data-label="Rule">${esc(e.name)}${e.demo ? ' <span class="tag">demo</span>' : ""}</td>` +
+        `<td data-label="Trade"><strong>${esc(actionText(e))}</strong></td>` +
+        `<td data-label="Guardrail">${esc(e.guard ?? "passed")}</td>` +
+        `<td data-label="Swap">${txLink(e.tx!)}</td>` +
+        `</tr>`,
+    )
+    .join("");
+  return `<table class="list"><thead><tr><th>Time</th><th>Rule</th><th>Trade</th><th>Guardrail</th><th>Swap</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+/** "Latest decision 12 min ago" from a consensus timestamp. */
+export function freshness(ts: string, now: number): string {
+  const min = Math.max(0, Math.floor((now - Date.parse(consensusToIso(ts))) / 60000));
+  const ago = min < 1 ? "under a minute ago" : min < 60 ? `${min} min ago` : min < 2880 ? `${Math.floor(min / 60)} h ago` : `${Math.floor(min / 1440)} days ago`;
+  return `Latest decision ${ago}.`;
 }
 
 // ---- Live run panel: the agent's steps for one rule, in the browser, on a test account. Nothing is sent on-chain. ----
@@ -308,6 +333,8 @@ export async function renderAgent(app: HTMLElement) {
     `<section class="live"><h2>Run the agent now</h2><p class="lead">Pick a rule and watch each step the agent takes, from the candles to Claude's answer and the guardrails in code.</p>` +
     `<div id="run-box"><p class="loading">Loading the rules...</p></div></section>` +
     `<div id="agent-ens" aria-live="polite"></div>` +
+    `<h2>Trades</h2>` +
+    `<div id="trades" aria-live="polite"><p class="loading">Looking for the agent's trades on Hedera...</p></div>` +
     `<h2>Decision log</h2>` +
     `<div id="log" aria-live="polite"><p class="loading">Reading the decision log from Hedera...</p></div>`;
   void mountRun(document.getElementById("run-box")!);
@@ -315,15 +342,32 @@ export async function renderAgent(app: HTMLElement) {
   const slot = document.getElementById("agent-ens")!;
   // The identity block loads on its own, all of it read live from ENS; the log never waits for it.
   void fillAgentEns(slot, AGENT_NAME, AGENT_KEYS);
+  const tbox = document.getElementById("trades")!;
+  let tradesStarted = false;
   try {
     const topic = ((await (await fetch("./agent.json")).json()) as { topic_id?: string }).topic_id ?? "";
     if (!TOPIC_RE.test(topic)) throw new Error("The agent has no topic yet.");
+    // Trades load on their own: an error here shows in its block and the log still renders.
+    tradesStarted = true;
+    void (tradesCache[topic] ??= fetchTrades(topic))
+      .then((r) => {
+        if (!tbox.isConnected) return;
+        tbox.innerHTML =
+          `<p class="sentence">Every executed trade in the topic's ${r.scanned} messages${r.capped ? " (stopped at the scan limit, older ones may be missing)" : ""}.</p>` + tradesTable(r.trades, topic);
+      })
+      .catch((e: Error) => {
+        delete tradesCache[topic];
+        if (tbox.isConnected) tbox.innerHTML = `<ul class="err"><li>Could not load the trades. ${esc(e.message)}</li></ul>`;
+      });
     const list = await fetchLog(topic);
     box.innerHTML =
-      `<p class="sentence">Topic <a href="https://hashscan.io/testnet/topic/${esc(topic)}" target="_blank" rel="noopener">${esc(topic)}</a> on Hedera testnet, latest 25 decisions.</p>` +
+      `<p class="sentence">Topic <a href="https://hashscan.io/testnet/topic/${esc(topic)}" target="_blank" rel="noopener">${esc(topic)}</a> on Hedera testnet, latest 25 decisions.${list[0] ? ` ${esc(freshness(list[0].ts, Date.now()))}` : ""}</p>` +
       (list.length ? logSummary(list) : "") +
       logTable(list, topic);
   } catch (e) {
     box.innerHTML = `<ul class="err"><li>${esc((e as Error).message)}</li></ul>`;
+    if (!tradesStarted) tbox.innerHTML = ""; // a log error must not wipe trades that loaded on their own
   }
 }
+
+const tradesCache: Record<string, ReturnType<typeof fetchTrades>> = {}; // one scan per page load
