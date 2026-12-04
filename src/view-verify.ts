@@ -1,7 +1,7 @@
 import { fetchLog, type Logged } from "./agent";
 import { AGENT_KEYS, AGENT_NAME, ENS_PARENT, parseName, readAgentRecords, resolveRule, RULE_KEYS, ruleName } from "./ens";
 import { esc, hashChip } from "./format";
-import { consensusToIso, TOPIC_RE } from "./hedera";
+import { consensusToIso, MIRROR, TOPIC_RE } from "./hedera";
 import { erc8004Url, ETHERSCAN, fillEns, GATE, loadGate, txLink } from "./onchain";
 import { registryOnce } from "./registry";
 
@@ -23,9 +23,12 @@ const CLAIMS: { id: string; claim: string }[] = [
   { id: "rules", claim: "Live rules are timestamped on Hedera before their test starts." },
   { id: "post", claim: "The agent posts every decision to Hedera." },
   { id: "swap", claim: "The agent swapped on SaucerSwap." },
+  { id: "critic", claim: "A second agent reviews every decision on Hedera." },
+  { id: "x402", claim: "The agent pays for its market data over x402." },
   { id: "agent-ens", claim: "The agent has an ENS name with live records." },
   { id: "rule-ens", claim: "Rules get ENS names." },
   { id: "erc", claim: "The agent is listed in ERC-8004, a public registry of AI agents." },
+  { id: "link", claim: "Its Hedera account points to that ERC-8004 entry." },
   { id: "gate", claim: "A Uniswap v4 hook lets PASS wallets swap and refuses FAIL ones." },
 ];
 
@@ -118,11 +121,35 @@ export async function renderVerify(app: HTMLElement) {
     })(),
   );
 
+  // The critic topic and the agent's account memo, both from agent.json and the mirror node.
+  const agentCfg = fetch("./agent.json").then((r) => r.json() as Promise<{ critic_topic_id?: string; account_id?: string }>);
+  tasks.push(
+    (async () => {
+      const c = (await agentCfg.catch(() => ({}) as { critic_topic_id?: string })).critic_topic_id ?? "";
+      put("critic", TOPIC_RE.test(c) ? link(`https://hashscan.io/testnet/topic/${c}`, `Critic topic ${c} on HashScan: concur or veto per decision`) : fail("the critic topic"));
+    })(),
+  );
+
   tasks.push(
     (async () => {
       // The agent id comes from the ENSIP-25 record key on agent.verdict.eth, not from this site.
       const r = await readAgentRecords(AGENT_NAME, AGENT_KEYS).then((a) => a.registration, () => null);
-      put("erc", r && !(r instanceof Error) ? link(erc8004Url(r.agentId, r.registry), `Agent id ${r.agentId} on Etherscan, read from ${AGENT_NAME}`) : fail("the agent id"));
+      const ok = !!r && !(r instanceof Error);
+      put("erc", ok ? link(erc8004Url(r.agentId, r.registry), `Agent id ${r.agentId} on Etherscan, read from ${AGENT_NAME}`) : fail("the agent id"));
+      // The way back: the Hedera account's memo names the same registry entry.
+      try {
+        const acct = (await agentCfg).account_id ?? "";
+        if (!ok || !TOPIC_RE.test(acct)) throw new Error();
+        const memo = ((await (await fetch(`${MIRROR}/api/v1/accounts/${acct}`)).json()) as { memo?: string }).memo ?? "";
+        put(
+          "link",
+          memo.startsWith("erc8004:") && memo.endsWith(`#${r.agentId}`)
+            ? `${link(`https://hashscan.io/testnet/account/${acct}`, `Account ${acct}`)} memo: <code>${esc(memo)}</code>`
+            : `<span class="muted">Account ${esc(acct)} has no memo naming agent ${esc(r.agentId)}.</span>`,
+        );
+      } catch {
+        put("link", fail("the agent's Hedera account"));
+      }
     })(),
   );
 
@@ -133,6 +160,9 @@ export async function renderVerify(app: HTMLElement) {
       else if (ruleEns.isConnected) await fillEns(ruleEns, name, RULE_KEYS, "");
     })(),
   );
+
+  // The first purchase (4 Dec 2026, settled by the x402.org facilitator); later ones are in the agent's run log.
+  put("x402", link("https://hashscan.io/testnet/transaction/1796422879.603867327", "0.01 HBAR settlement on HashScan, agent to data account"));
 
   tasks.push(
     (async () => {

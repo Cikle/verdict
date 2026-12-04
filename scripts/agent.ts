@@ -22,10 +22,11 @@ import {
   TopicMessageSubmitTransaction,
   type TransactionId,
 } from "@hashgraph/sdk";
-import { AGENT_PROMPT, DECISION_SCHEMA, DEMO, approvalsOf, decisionText, encodeLog, executeApproved, factsMessage, fetchTopic, guard, liveSignal, positionOf, spentSince, type Decision, type Facts, type LogEntry } from "../src/agent";
+import { AGENT_PROMPT, DECISION_SCHEMA, DEMO, approvalsOf, decisionText, encodeLog, executeApproved, factsMessage, fetchLog, fetchTopic, guard, liveSignal, positionOf, spentSince, type Decision, type Facts, type LogEntry, type Logged } from "../src/agent";
+import { applyReview, criticEntry, review, type CriticState, type Review } from "../src/critic";
 import { BAR_MS, fetchCandles, sliceWindow } from "../src/data";
 import { ruleHash } from "../src/hash";
-import { MIRROR } from "../src/hedera";
+import { MIRROR, SAUCER, marketText, routerQuote } from "../src/hedera";
 import { loadRegistry, type RegistryEntry } from "../src/registry";
 import { resolveText, ruleName, ruleNameMismatch } from "../src/ens";
 import type { Rule } from "../src/rule";
@@ -35,12 +36,16 @@ import { forwardResult, forwardTrades } from "../src/view-verdict";
 import { readEnv } from "./env";
 import { updateAgentRecords } from "./ens-write";
 import { ETHERSCAN, rawKey } from "./evm";
+import { SITE } from "./ens-write";
+import { buyMarket, payingFetch } from "./x402";
+
+const MARKET_URL = process.env.MARKET_URL ?? `${SITE}/api/market`;
 
 // SaucerSwap V1 on Hedera testnet. Source: https://docs.saucerswap.finance/developerx/contract-deployments (testnet section).
 // Checked before every swap: the quote must come back from the router through the mirror node, or the agent holds.
-const ROUTER = ContractId.fromString("0.0.19264"); // SaucerSwapV1RouterV3
-const WHBAR = TokenId.fromString("0.0.15058");
-const TOKEN = TokenId.fromString("0.0.1183558"); // SAUCE (testnet), the asset the agent buys with HBAR
+const ROUTER = ContractId.fromString(SAUCER.router); // SaucerSwapV1RouterV3
+const WHBAR = TokenId.fromString(SAUCER.whbar);
+const TOKEN = TokenId.fromString(SAUCER.sauce); // SAUCE (testnet), the asset the agent buys with HBAR
 const SLIPPAGE = 0.05;
 
 const args = process.argv.slice(2);
@@ -76,7 +81,6 @@ const claude = new Anthropic({ apiKey: readFileSync(keyPath, "utf8").trim() });
 const sol = (id: { toSolidityAddress(): string }) => "0x" + id.toSolidityAddress();
 // Swap output goes to the account's EVM alias: SaucerSwap's token transfer to the long-zero address reverted ("Safe token transfer failed!").
 const recipient = "0x" + key.publicKey.toEvmAddress();
-const word = (x: bigint | string) => (typeof x === "bigint" ? x.toString(16) : x.replace(/^0x/, "")).padStart(64, "0");
 /** Last uint256 of an ABI-encoded uint256[] return value (getAmountsOut and the swap functions). */
 const lastAmount = (hex: string) => {
   const h = hex.replace(/^0x/, "");
@@ -90,19 +94,7 @@ async function mirror<T>(path: string): Promise<T> {
   return (await res.json()) as T;
 }
 
-/** Router quote through the mirror node's read-only contract call. */
-async function quote(amountIn: bigint, path: string[]): Promise<bigint> {
-  const data = "0xd06ca61f" + word(amountIn) + word(64n) + word(BigInt(path.length)) + path.map(word).join(""); // getAmountsOut(uint256,address[])
-  const res = await fetch(`${MIRROR}/api/v1/contracts/call`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ data, to: sol(ROUTER), block: "latest" }),
-  });
-  if (!res.ok) throw new Error(`no quote from the router (HTTP ${res.status})`);
-  const out = lastAmount(((await res.json()) as { result?: string }).result ?? "");
-  if (out <= 0n) throw new Error("the router quoted 0: no liquidity");
-  return out;
-}
+const quote = (amountIn: bigint, path: string[]) => routerQuote(amountIn, path);
 
 async function account(): Promise<{ hbar: number; token: number | null }> {
   const b = await mirror<{ balances: { balance: number }[] }>(`/api/v1/balances?account.id=${me}`);
@@ -197,15 +189,45 @@ async function signalOf(rule: Rule, at: number) {
   return liveSignal(rule, k);
 }
 
-async function topicId(): Promise<string | null> {
-  const saved = existsSync(AGENT_JSON) ? (JSON.parse(readFileSync(AGENT_JSON, "utf8")) as { topic_id?: string }).topic_id : undefined;
-  if (saved || dry) return saved ?? null;
-  // The submit key means only the agent can post to the topic.
-  const r = await (await new TopicCreateTransaction().setTopicMemo("verdict agent decisions v1").setSubmitKey(key.publicKey).execute(client)).getReceipt(client);
+/** The topic saved under `field` in public/agent.json, created on first use (not in a dry run). */
+async function topicId(field: "topic_id" | "critic_topic_id", memo: string): Promise<string | null> {
+  const saved: Record<string, string> = existsSync(AGENT_JSON) ? JSON.parse(readFileSync(AGENT_JSON, "utf8")) : { network: "testnet" };
+  if (saved[field] || dry) return saved[field] ?? null;
+  // The submit key means only this account can post to the topic.
+  const r = await (await new TopicCreateTransaction().setTopicMemo(memo).setSubmitKey(key.publicKey).execute(client)).getReceipt(client);
   const id = r.topicId!.toString();
-  writeFileSync(AGENT_JSON, JSON.stringify({ network: "testnet", topic_id: id }, null, 2) + "\n");
-  console.log(`topic ${id}`);
+  writeFileSync(AGENT_JSON, JSON.stringify({ ...saved, [field]: id }, null, 2) + "\n");
+  console.log(`${field} ${id}`);
   return id;
+}
+
+/** The critic's own read of the state for one decision: the HCS log from the mirror node, balances, a fresh verdict and signal.
+ *  `local` are this run's swaps, which the mirror node may not show yet. Holds need no read. */
+async function criticState(t: Target, topic: string | null, now: number, signalAt: number, local: Logged[]): Promise<CriticState> {
+  const [mirrorLog, acct, v, signal] = await Promise.all([topic ? fetchLog(topic, true) : [], account(), verdictOf(t, now), signalOf(t.rule, signalAt)]);
+  const log = [...mirrorLog, ...local.filter((e) => !mirrorLog.some((m) => m.tx === e.tx))];
+  return { verdict: v.verdict, signal, position: positionOf(log, t.hash), tokens: acct.token ?? 0, spent: spentSince(log, now - (now % 86_400_000)), hbar: acct.hbar };
+}
+
+/** Run the critic on one decision and post its call. A trade it cannot check or log is vetoed; a hold goes on without a review. */
+async function critique(t: Target, d: Decision, topic: string | null, ctopic: string | null, now: number, signalAt: number, local: Logged[]) {
+  let rv: Review;
+  try {
+    rv = review(d, d.action === "hold" ? undefined : await criticState(t, topic, now, signalAt, local));
+  } catch (e) {
+    rv = { call: "veto", why: `critic could not read the state (${(e as Error).message.slice(0, 80)})` };
+  }
+  const ce = criticEntry(t.hash, d, rv);
+  console.log(`${t.hash.slice(0, 8)} critic: ${ce.call} ${ce.of}: ${ce.why}`);
+  if (dry || !ctopic) return { rv, seq: undefined };
+  try {
+    const rec = await new TopicMessageSubmitTransaction().setTopicId(ctopic).setMessage(JSON.stringify(ce)).execute(client).then((r) => r.getRecord(client));
+    console.log(`  critic logged #${rec.receipt.topicSequenceNumber} https://hashscan.io/testnet/transaction/${rec.consensusTimestamp.toString()}`);
+    return { rv, seq: Number(rec.receipt.topicSequenceNumber) };
+  } catch (e) {
+    if (d.action === "hold") return { rv, seq: undefined };
+    return { rv: { call: "veto" as const, why: `critic review not logged (${(e as Error).message.slice(0, 80)})` }, seq: undefined };
+  }
 }
 
 /**
@@ -233,7 +255,8 @@ async function run() {
   const targets: Target[] = list.map((e) => ({ name: e.name, hash: e.hash, rule: e.rule, demo: false, registered_at: e.registered_at, hedera: e.hedera }));
   if (demo) targets.push({ ...DEMO, hash: await ruleHash(DEMO.rule), demo: true });
 
-  const topic = await topicId();
+  const topic = await topicId("topic_id", "verdict agent decisions v1");
+  const ctopic = await topicId("critic_topic_id", "verdict critic reviews v1");
   const { log, approvals } = topic ? await fetchTopic(topic, true) : { log: [], approvals: [] }; // a failed read stops the run: the limits need the log
   const requests = approvalsOf(log, approvals, now);
   // Close requests that ran out their 24 h, once each.
@@ -248,6 +271,17 @@ async function run() {
     }
   }
   let spent = spentSince(log, now - (now % 86_400_000));
+  // Live Hedera data for the model; context only, the limits do not use it. Bought over x402 (0.01 HBAR); if that fails,
+  // read free from the mirror node and say so in the line; if both fail, leave it out. Bought before the balance read,
+  // so the reserve check sees the payment.
+  const market = dry
+    ? await marketText().catch(() => undefined)
+    : await (async () => buyMarket(MARKET_URL, payingFetch(me.toString(), env.HEDERA_PRIVATE_KEY!)))() // async: a throw in setup also falls back
+        .then(({ market, tx }) => (console.log(`market line bought over x402, settlement ${tx}`), market))
+        .catch(async (e: Error) => {
+          console.warn(`warning: x402 purchase failed (${e.message.slice(0, 120)}), reading the mirror node directly`);
+          return marketText().then((m) => `${m} [free read, x402 purchase failed]`).catch(() => undefined);
+        });
   let acct = await account();
   let last: Record<string, string> | null = null; // the last logged decision, written to ENS once at the end
 
@@ -264,6 +298,7 @@ async function run() {
       position: Math.min(positionOf(log, t.hash), acct.token ?? 0),
       balance_hbar: acct.hbar,
       spent_today_hbar: spent,
+      ...(market ? { market } : {}),
     };
     const open = requests.filter((r) => r.rule === t.hash);
     const approved = open.find((r) => r.status === "approved");
@@ -271,12 +306,15 @@ async function run() {
       console.log(`${t.hash.slice(0, 8)} large order ${open.find((r) => r.status === "pending")!.id} waits for approval, no new decision`);
       continue; // one open request per rule: no hourly repeats while the owner has not answered
     }
-    const d = approved
+    const proposed = approved
       ? executeApproved(approved, f)
       : t.demo && request !== null
         ? guard({ action: "buy", size: request, reason: `Owner test of the approval flow: a ${request} HBAR buy, not Claude's answer.` }, f, now)
         : await decide(f, now);
-    const entry: LogEntry = { v: 1, rule: t.hash, name: t.name.slice(0, 60), verdict: f.verdict, pct: f.percentile, signal: f.signal, action: d.action, size: d.size, reason: d.reason, ...(fwd ? { fwd } : {}), ...(d.guard ? { guard: d.guard } : {}), ...(d.approval ? { approval: d.approval } : {}), ...(d.ref ? { ref: d.ref } : {}), ...(t.demo ? { demo: true } : {}), ...(at ? { at } : {}) };
+    // The critic reviews before any money moves; a veto makes the trade a hold.
+    const c = await critique(t, proposed, topic, ctopic, now, demoAt !== null && t.demo ? demoAt : now, log.filter((e) => e.seq === 0));
+    const d = applyReview(proposed, c.rv);
+    const entry: LogEntry = { v: 1, rule: t.hash, name: t.name.slice(0, 60), verdict: f.verdict, pct: f.percentile, signal: f.signal, action: d.action, size: d.size, reason: d.reason, ...(fwd ? { fwd } : {}), ...(d.guard ? { guard: d.guard } : {}), ...(d.approval ? { approval: d.approval } : {}), ...(d.ref ? { ref: d.ref } : {}), ...(t.demo ? { demo: true } : {}), ...(at ? { at } : {}), ck: c.rv.call, ...(c.seq !== undefined ? { cs: c.seq } : {}) };
     if (d.action !== "hold" && !dry) {
       try {
         // Check the message fits before any money moves (worst-case tx and amt), so the post after the swap can't fail on size.

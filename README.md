@@ -128,7 +128,7 @@ ENS is how anyone finds and checks Verdict's agent and rules: a name per rule an
 
 Why ENS (what breaks without it):
 
-- The agent would trade whatever sits in a JSON file. It trades a rule only if `r-<hash8>.verdict.eth` resolves to exactly that rule's hash, and trades nothing if ENS can't be read ([`scripts/agent.ts` L215-L228](scripts/agent.ts#L215-L228)).
+- The agent would trade whatever sits in a JSON file. It trades a rule only if `r-<hash8>.verdict.eth` resolves to exactly that rule's hash, and trades nothing if ENS can't be read ([`scripts/agent.ts` L237-L250](scripts/agent.ts#L237-L250)).
 - Other agents would have no stable way in. From the one name `agent.verdict.eth` they get its MCP endpoint, ERC-8004 id (ENSIP-25), wallet and payment preference (ENSIP-31); the site and the MCP server's `get_agent` read these from ENS too, never from a file.
 - The agent's latest decision would sit only in a Hedera log. With Enhanced Access Control its own key writes `agent.decision` and `agent.hcs` on its name and nothing else; what it does, its wallet and payment records stay owner-only.
 
@@ -209,29 +209,42 @@ The env file is the same as for `register.ts`; the key file holds an Anthropic A
 public/registry.json ──> each rule: verdict again (backtest + 1,000 twins on Binance candles of its window;
                          registered rules: forward test since registration)
 Binance live candles ──> the rule's signal at the last closed bar (entry / exit / none)
+/api/market (x402)   ──> paid 0.01 HBAR: HBAR/USD rate + SaucerSwap quote from the mirror node (context line for Claude)
 decision log on HCS  ──> the rule's position and today's spend
 facts ──> Claude (claude-sonnet-5-5, JSON schema answer) ──> guard() in code ──> buy / sell / hold
-buy / sell ──> SaucerSwap V1 router on Hedera testnet (HBAR <-> SAUCE)
+decision ──> critic agent (own read of log, balances, verdict, signal) ──> concur / veto on the critic's HCS topic
+concurred buy / sell ──> SaucerSwap V1 router on Hedera testnet (HBAR <-> SAUCE)
 every decision ──> one message on the agent's HCS topic ──> #/agent page and HashScan
 ```
 
-`src/agent.ts` holds the decision logic, limits and log format (no SDK, shared with the page and the tests). `scripts/agent.ts` runs it: Claude call, swap, topic message.
+`src/agent.ts` holds the decision logic, limits and log format (no SDK, shared with the page and the tests). `src/critic.ts` holds the critic's checks. `scripts/agent.ts` runs both: Claude call, critic review, swap, topic messages.
+
+### Critic agent
+
+A second agent reviews every decision before any money moves. It does not trust the facts the first agent was given: for a buy or sell it reads the decision log from the mirror node again, the account balances, recomputes the rule's verdict and reads the signal on fresh candles. Then it checks the trade with fixed rules: a buy needs PASS, an entry signal, no open position, at most 5 HBAR, room under the 15 HBAR day limit counted from the log, and 20 HBAR left after it (an owner-approved large order skips only the 5 HBAR and entry-signal checks); a sell needs a position on the log that the account really holds. It posts `{rule, of, call, why}` (`call` is `concur` or `veto`, `why` one line) to its own topic, `critic_topic_id` in `public/agent.json`. A veto turns the trade into a hold and the decision message says why (`guard: "critic veto: ..."`); every decision message carries `ck` (the call) and `cs` (the critic message number). A trade the critic cannot check or cannot log is vetoed. Holds move no money and always get a concur. The critic makes no model call: rules only, so a run costs nothing extra but one HCS message per decision. It runs in the same process and with the same testnet account as the agent, not as a separate service.
 
 ### How the agent makes its decisions
 
 Once an hour, for each rule, in this order:
 
-1. **Facts.** The script recomputes the rule's verdict (backtest plus 1,000 twins), reads its live signal on the last closed Binance bar, and reads its position and today's spend from the public decision log ([`fetchTopic`](src/agent.ts#L341)).
-2. **Claude decides.** The facts go to Claude as JSON with the system prompt [`AGENT_PROMPT`](src/agent.ts#L100). It must answer `{action, size, reason}` against a fixed schema: buy (size in HBAR), sell (the whole position) or hold, with a reason a reader can check against the facts.
-3. **Code decides what is allowed.** The answer goes through [`guard()`](src/agent.ts#L119), which applies the rules in `guardAction` ([`src/agent.ts#L235`](src/agent.ts#L235)). The model cannot get past it.
-4. **Act.** A buy or sell becomes a SaucerSwap V1 swap: [`swap()`](scripts/agent.ts#L116) calls `swapExactETHForTokens` ([L123](scripts/agent.ts#L123)) or `swapExactTokensForETH` ([L138](scripts/agent.ts#L138)) after a router quote ([`quote()`](scripts/agent.ts#L94)).
-5. **Record.** Every decision, holds included, is one message on the HCS topic ([`TopicMessageSubmitTransaction`, scripts/agent.ts#L296](scripts/agent.ts#L296)), then the page reads it back from the mirror node. `#/agent` lists every executed trade above the log, with the swap transaction on HashScan, so a hold-only stretch never hides them.
+1. **Facts.** The script recomputes the rule's verdict (backtest plus 1,000 twins), reads its live signal on the last closed Binance bar, and reads its position and today's spend from the public decision log ([`fetchTopic`](src/agent.ts#L348)). Once per run it also gets one line of live Hedera data (`market`: the network's HBAR/USD exchange rate and SaucerSwap's router quote for 1 HBAR, e.g. "HBAR/USD 0.0472 ...; 1 HBAR buys 55.59 SAUCE"), bought over x402 (below). That line is context for the reason only; the guardrails do not use it, and a failed read leaves it out. "Run the agent now" shows the same line as its own step, read free.
+2. **Claude decides.** The facts go to Claude as JSON with the system prompt [`AGENT_PROMPT`](src/agent.ts#L101). It must answer `{action, size, reason}` against a fixed schema: buy (size in HBAR), sell (the whole position) or hold, with a reason a reader can check against the facts.
+3. **Code decides what is allowed.** The answer goes through [`guard()`](src/agent.ts#L120), which applies the rules in `guardAction` ([`src/agent.ts#L238`](src/agent.ts#L238)). The model cannot get past it.
+4. **The critic reviews.** A second agent checks the guarded decision against its own read of the state and posts concur or veto (see "Critic agent" above); a veto turns a trade into a hold.
+5. **Act.** A buy or sell becomes a SaucerSwap V1 swap: [`swap()`](scripts/agent.ts#L108) calls `swapExactETHForTokens` ([L115](scripts/agent.ts#L115)) or `swapExactTokensForETH` ([L130](scripts/agent.ts#L130)) after a router quote ([`routerQuote()`](src/hedera.ts#L14)).
+6. **Record.** Every decision, holds included, is one message on the HCS topic ([`TopicMessageSubmitTransaction`, scripts/agent.ts#L334](scripts/agent.ts#L334)), then the page reads it back from the mirror node. `#/agent` lists every executed trade above the log, with the swap transaction on HashScan, so a hold-only stretch never hides them.
 
 A buy above 5 HBAR is not cut to the cap: `guard()` turns it into a hold with a pending request id, logged to the topic and listed under "Waiting for approval" on `#/agent`. The owner runs `npm run approve -- <id>`, which posts `{"v":1,"approve":"<id>"}` to the topic with the agent's key (the topic's submit key, so nobody else can); the next run re-checks the verdict, position, day limit and reserve, buys at most the approved size and logs the tx with the request id. A request expires after 24 hours.
 
 Proof on testnet (4 Dec 2026, demo rule). Claude sizes its buys at 5 HBAR or less, so the request came from the owner's test flag `--request 6`, which feeds a 6 HBAR buy to `guard()` in place of Claude's answer and says so in the logged reason: [request `ce3a8581`, held](https://hashscan.io/testnet/transaction/1796419634.017061104), [`npm run approve -- ce3a8581`](https://hashscan.io/testnet/transaction/1796419651.643378104), [next run: 6 HBAR buy logged with `ref`](https://hashscan.io/testnet/transaction/1796419683.407715801), [the swap](https://hashscan.io/testnet/transaction/0.0.11702593-1796419677-749394982).
 
 The spend limits are constants in code, not in the prompt: [`MAX_TRADE_HBAR = 5`](src/agent.ts#L12), [`MAX_DAY_HBAR = 15`](src/agent.ts#L13), [`MIN_TRADE_HBAR = 0.5`](src/agent.ts#L14), [`RESERVE_HBAR = 20`](src/agent.ts#L15).
+
+### Paying for its data (x402)
+
+The agent buys its market line: `GET /api/market` (`functions/api/market.ts`) answers 402 with x402 v2 terms (exact scheme, `hedera:testnet`, 0.01 HBAR, paid to the data account `0.0.11735733`). The agent's x402 client (`scripts/x402.ts`, `@x402/hedera`) signs an HBAR transfer, the public facilitator at `https://x402.org/facilitator` verifies it, the endpoint reads the data, and only then settles (the facilitator pays the network fee). Client-side spend control: HBAR only, at most 0.02 HBAR per payment. If the purchase fails, the agent reads the mirror node itself and the line says `[free read, x402 purchase failed]`.
+
+Honest scope: the endpoint and the data account are ours (same key as the agent), so this shows the x402 flow on Hedera end to end, not a third-party data market; the data itself is public. First purchase, 4 Dec 2026, through `npx vite-node scripts/x402-pay.ts --once` (endpoint served locally, settlement real): https://hashscan.io/testnet/transaction/1796422879.603867327 (0.01 HBAR from `0.0.11702593` to `0.0.11735733`). The hourly agent buys from the live site's `/api/market`, so its purchases start once that function is deployed.
 
 ### Guardrails (in code, not in the prompt)
 
@@ -253,6 +266,17 @@ The registry rules today are three examples (two FAIL, one INDISTINGUISHABLE FRO
 
 Decision topic `0.0.11726110`: https://hashscan.io/testnet/topic/0.0.11726110. The agent runs every hour since 4 Dec; the registry rules held every time. Demo buy, 3 HBAR for SAUCE (signal replayed at 2024-02-26): https://hashscan.io/testnet/transaction/0.0.11702593-1796375854-436151016. Demo sell of the whole position (replayed at 2024-04-14): https://hashscan.io/testnet/transaction/0.0.11702593-1796375902-801540678. Message 9 is an earlier buy that reverted ("Safe token transfer failed!") because the swap output went to the account's long-zero address; the agent logged it as not executed, and swaps now pay out to the account's EVM alias.
 
+Critic topic `0.0.11735621`: https://hashscan.io/testnet/topic/0.0.11735621. First two runs with the critic, 4 Dec 2026 (demo signal replayed at 2024-02-26, then 2024-04-14): it concurred with 12 holds, the demo buy of 3 HBAR (review https://hashscan.io/testnet/transaction/1796422332.675002410, swap https://hashscan.io/testnet/transaction/0.0.11702593-1796422330-400435937) and the sell of the whole position (review https://hashscan.io/testnet/transaction/1796422396.957190104, swap https://hashscan.io/testnet/transaction/0.0.11702593-1796422395-157380161). No veto on testnet yet: the critic only vetoes when its own read disagrees with the agent's, and in these runs it agreed. The veto path is covered by `tests/critic.test.ts`.
+
+### Identity across both chains
+
+One ECDSA key is the agent on Hedera and Sepolia (see the ENS section), and the two identities point at each other:
+
+- ERC-8004 agent 11602 on Sepolia: its registration file lists the Hedera account as a CAIP-10 id (`hedera:testnet:0.0.11702593`) and both HCS topics (decision log and critic) as services. Set by `scripts/ens-sync.ts`, 4 Dec 2026: https://sepolia.etherscan.io/tx/0xee414f48a3a3d25e69183bd113a2ae536297105d3bc59aa9e132824d438d123f
+- Hedera account `0.0.11702593`: its memo is `erc8004:eip155:11155111:0x8004A818BFB912233c491871b3d84c89A494BD9e#11602` (registry as CAIP-10, then the agent id). Set by `npx vite-node scripts/identity.ts --once`: https://hashscan.io/testnet/transaction/1796422674.255945103. This memo format is ours, not a standard.
+
+Not done: an HCS-14 Universal Agent ID. HCS-14 is a draft, and it has no field for an ERC-8004 agent id, so a UAID would add a third id without linking the two we have.
+
 ### DEX
 
 SaucerSwap V1 on Hedera testnet: router `0.0.19264`, WHBAR `0.0.15058`, SAUCE `0.0.1183558`. Source: https://docs.saucerswap.finance/developerx/contract-deployments (testnet). The agent quotes through the mirror node (`getAmountsOut`) before every swap.
@@ -270,8 +294,9 @@ browser (static site, Cloudflare Pages)
 Cloudflare Pages Functions /api/idea ──> Claude ──> same validator ──> rule JSON
                            /api/decide ──> Claude ──> guard() (Agent panel, dry run)
                            /api/mcp: read-only MCP tools
+                           /api/market: the agent's market line, sold over x402 (0.01 testnet HBAR)
 Hedera testnet             topic 0.0.11720065: rule hash, timestamped (the window is inside the hashed rule)
-                           Verdict agent: SaucerSwap swaps + a decision topic (public/agent.json)
+                           Verdict agent: SaucerSwap swaps + a decision topic and a critic topic (public/agent.json)
 Sepolia                    VerdictGate (Uniswap v4 hook): only PASS rules may swap
                            verdict.eth + subnames: rules (r-<hash>) and the agent (agent.)
 ```
@@ -289,7 +314,7 @@ The browser does all the testing. The servers only hold what has to be trusted b
 
 ## Quality
 
-- 263 unit tests (Vitest) on saved candles; forge tests for the hook and the ENS resolver; both run in CI.
+- 278 unit tests (Vitest) on saved candles; forge tests for the hook and the ENS resolver; both run in CI.
 - Lighthouse 12, mobile run, 4 Dec 2026: Performance 92 to 99 and Accessibility 100 on the start, registry and verdict pages; Best practices 100 and SEO 100 on the start page.
 - Keyboard and screen reader: every input has a label, the result area is a polite live region, the current page is marked with `aria-current`.
 
@@ -322,6 +347,9 @@ The browser does all the testing. The servers only hold what has to be trusted b
 - `functions/api/idea.ts`: the AI helper, a Cloudflare Pages Function. It sends the idea to Claude with a fixed JSON schema, then runs the answer through the same validator as a hand-written rule, so the model can never produce a rule the app would not accept. `src/idea.ts` holds the prompt, schema and checks.
 - `scripts/register.ts`: Hedera registration.
 - `src/agent.ts`, `src/view-agent.ts`, `scripts/agent.ts`: the Verdict agent (decision logic and limits, the Agent page, the runner). The SDK is used only in scripts.
+- `src/critic.ts`: the critic agent's checks and message format.
+- `functions/api/market.ts`, `src/x402.ts`, `scripts/x402.ts`, `scripts/x402-pay.ts`: the x402 data endpoint, its terms, the agent's paying client, and a one-shot purchase.
+- `scripts/identity.ts`: the Hedera account memo that points to the ERC-8004 id.
 - `src/format.ts`: HTML escaping and number formatting.
 - `src/examples.ts`: example rules.
 - `src/style.css`: styles.
@@ -342,8 +370,9 @@ The browser does all the testing. The servers only hold what has to be trusted b
 
 ## Built during the event
 
-The rule format and validator, the hash, the backtester, the twin test and verdict, the rule builder page, the histogram, the registry with example entries, and hash verification of pasted rules, the AI helper that drafts a rule from an idea in words and asks about what is unclear, Hedera pre-registration, the Uniswap v4 gate on Sepolia, and `verdict.eth`. Later in the event: the Hedera agent (Claude decides, code guards, SaucerSwap swaps, every decision on an HCS topic, trades always visible on `#/agent`), ENS subnames `r-*.verdict.eth` per rule and `agent.verdict.eth`, the `#/famous` page, the PASS search (`scripts/pass-search.ts`) and the luck counter. Tests run on saved candles only.
+The rule format and validator, the hash, the backtester, the twin test and verdict, the rule builder page, the histogram, the registry with example entries, and hash verification of pasted rules, the AI helper that drafts a rule from an idea in words and asks about what is unclear, Hedera pre-registration, the Uniswap v4 gate on Sepolia, and `verdict.eth`. Later in the event: the Hedera agent (Claude decides, code guards, SaucerSwap swaps, every decision on an HCS topic, trades always visible on `#/agent`), ENS subnames `r-*.verdict.eth` per rule and `agent.verdict.eth`, the critic agent, the x402 market line, the Hedera-to-ERC-8004 link, the `#/famous` page, the PASS search (`scripts/pass-search.ts`) and the luck counter. Tests run on saved candles only.
 
 ## Roadmap (not built)
 
 - Uniswap v4 gate on mainnet. Today it runs on Sepolia only (#8).
+- HCS-14 Universal Agent ID, once the draft has a place for an ERC-8004 id.

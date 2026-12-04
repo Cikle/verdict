@@ -111,9 +111,10 @@ describe("ENSIP keys", () => {
   });
 
   it("ERC-8004 registration file", () => {
-    const j = JSON.parse(Buffer.from(registrationUri("7").split(",")[1]!, "base64").toString()) as { type: string; services: { name: string }[]; registrations: { agentId: number; agentRegistry: string }[] };
+    const j = JSON.parse(Buffer.from(registrationUri("7").split(",")[1]!, "base64").toString()) as { type: string; services: { name: string; endpoint: string }[]; registrations: { agentId: number; agentRegistry: string }[] };
     expect(j.type).toBe("https://eips.ethereum.org/EIPS/eip-8004#registration-v1");
-    expect(j.services.map((s) => s.name)).toEqual(["web", "ENS", "MCP"]);
+    expect(j.services.map((s) => s.name)).toEqual(["web", "ENS", "MCP", "Hedera account", "HCS decision log", "HCS critic reviews"]);
+    expect(j.services[3]!.endpoint).toMatch(/^hedera:testnet:0\.0\.\d+$/);
     expect(j.registrations[0]).toEqual({ agentId: 7, agentRegistry: "eip155:11155111:0x8004A818BFB912233c491871b3d84c89A494BD9e" });
   });
 

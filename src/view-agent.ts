@@ -2,7 +2,7 @@ import { DEMO, MAX_DAY_HBAR, MAX_TRADE_HBAR, RESERVE_HBAR, approvalsOf, fetchLog
 import { BAR_MS, fetchCandles, sliceWindow, type Candle } from "./data";
 import { esc, hashChip, pc, verdictTag } from "./format";
 import { ruleHash } from "./hash";
-import { consensusToIso, TOPIC_RE } from "./hedera";
+import { consensusToIso, marketText, TOPIC_RE } from "./hedera";
 import { AGENT_KEYS, AGENT_NAME } from "./ens";
 import { fillAgentEns } from "./onchain";
 import { forwardProgressText, forwardStart } from "./explain";
@@ -18,9 +18,11 @@ const HEAD = `<thead><tr><th>Time</th><th>Rule</th><th>Verdict</th><th>Signal</t
 const actionText = (e: Logged) => (e.action === "buy" ? `Buy ${e.size} HBAR` : e.action === "sell" ? `Sell ${((e.amt ?? e.size) / 1e6).toFixed(2)} SAUCE` : "Hold");
 const txLink = (tx: string) => `<a href="https://hashscan.io/testnet/transaction/${esc(tx)}" target="_blank" rel="noopener">swap tx</a>`;
 
-const actionCell = (e: Logged) => {
+const actionCell = (e: Logged, ctopic: string) => {
   const tx = e.tx ? ` ${txLink(e.tx)}` : e.action === "hold" ? "" : " (not executed)";
-  return `<strong>${esc(actionText(e))}</strong>${tx}`;
+  // HashScan has no page per topic message: the call links to the critic's topic, with its message number.
+  const call = e.ck && (e.cs !== undefined && ctopic ? `<a href="https://hashscan.io/testnet/topic/${esc(ctopic)}" target="_blank" rel="noopener" title="critic message ${e.cs}">${e.ck}&nbsp;#${e.cs}</a>` : e.ck);
+  return `<strong>${esc(actionText(e))}</strong>${tx}${call ? `<br><span class="muted">Critic: ${call}</span>` : ""}`;
 };
 
 const replayed = (iso: string) => `replayed at ${iso.slice(0, 16).replace("T", " ")}, not live`;
@@ -47,8 +49,8 @@ export function logSummary(list: Logged[]): string {
   return html;
 }
 
-/** The log table; rows past `shown` start hidden behind a "Show all N" button. */
-export function logTable(list: Logged[], topic: string, shown = list.length): string {
+/** The log table; rows past `shown` start hidden behind a "Show all N" button. `ctopic` is the critic's topic. */
+export function logTable(list: Logged[], topic: string, shown = list.length, ctopic = ""): string {
   if (list.length === 0) return "<p>The agent has not posted a decision yet.</p>";
   const rows = list
     .map(
@@ -56,10 +58,11 @@ export function logTable(list: Logged[], topic: string, shown = list.length): st
         `<tr${i >= shown ? " hidden" : ""}>` +
         `<td data-label="Time" class="n"><a href="https://hashscan.io/testnet/transaction/${esc(e.ts)}" target="_blank" rel="noopener">${esc(consensusToIso(e.ts).replace("T", " ").slice(0, 16))}</a></td>` +
         `<td data-label="Rule">${esc(e.name)}${e.demo ? ' <span class="tag">demo</span>' : ""}<br>${hashChip(e.rule)}</td>` +
-        `<td data-label="Verdict">${verdictTag(e.verdict)} <span class="muted">${esc(pc(e.pct))}</span>${e.fwd ? `<br><span class="muted">${esc(e.fwd)}</span>` : ""}</td>` +
+        // No percentile without a verdict: NOT ENOUGH TRADES logs pct 0, which reads as a score.
+        `<td data-label="Verdict">${verdictTag(e.verdict)}${e.verdict === "NOT ENOUGH TRADES" ? "" : ` <span class="muted">${esc(pc(e.pct))}</span>`}${e.fwd ? `<br><span class="muted">${esc(e.fwd)}</span>` : ""}</td>` +
         `<td data-label="Signal">${esc(e.signal)}${e.at ? `<br><span class="muted">${esc(replayed(e.at))}</span>` : ""}</td>` +
         `<td data-label="Reason">${esc(e.reason)}${e.guard ? `<br><span class="muted">Guardrail: ${esc(e.guard)}</span>` : ""}</td>` +
-        `<td data-label="Action">${actionCell(e)}</td>` +
+        `<td data-label="Action">${actionCell(e, ctopic)}</td>` +
         `</tr>`,
     )
     .join("");
@@ -260,6 +263,15 @@ async function runAgent(t: Target, ol: HTMLElement, buttons: HTMLButtonElement[]
     if (stale()) return;
     s.done(`<p>${esc(sig.signal)}${sig.at ? ` <span class="muted">${esc(replayed(sig.at))}</span>` : ""}</p>`);
 
+    s = addStep(ol, "Read live Hedera data");
+    const market = await marketText().catch(() => undefined);
+    if (stale()) return;
+    s.done(
+      market
+        ? `<p>${esc(market)}</p><p class="muted">Read free from the mirror node here. The hourly agent buys this line from /api/market over x402 for 0.01 testnet HBAR per run.</p>`
+        : `<p class="muted">The mirror node did not answer; the agent decides without this line.</p>`,
+    );
+
     const f: Facts = {
       name: t.name.slice(0, 80),
       hash: t.hash,
@@ -270,6 +282,7 @@ async function runAgent(t: Target, ol: HTMLElement, buttons: HTMLButtonElement[]
       ...(sig.at ? { note: `${note}; signal replayed at ${sig.at}, not live`, signal_at: sig.at } : { note }),
       signal: sig.signal,
       ...TEST_ACCOUNT,
+      ...(market ? { market } : {}),
     };
     lastFacts = f;
     buttons[1]!.disabled = false; // Force a buy needs only the facts
@@ -405,7 +418,9 @@ export async function renderAgent(app: HTMLElement) {
   const tbox = document.getElementById("trades")!;
   let tradesStarted = false;
   try {
-    const topic = ((await (await fetch("./agent.json")).json()) as { topic_id?: string }).topic_id ?? "";
+    const cfg = (await (await fetch("./agent.json")).json()) as { topic_id?: string; critic_topic_id?: string };
+    const topic = cfg.topic_id ?? "";
+    const ctopic = TOPIC_RE.test(cfg.critic_topic_id ?? "") ? cfg.critic_topic_id! : "";
     if (!TOPIC_RE.test(topic)) throw new Error("The agent has no topic yet.");
     // Trades load on their own: an error here shows in its block and the log still renders.
     tradesStarted = true;
@@ -430,8 +445,12 @@ export async function renderAgent(app: HTMLElement) {
     const list = await fetchLog(topic);
     box.innerHTML =
       `<p class="sentence">Topic <a href="https://hashscan.io/testnet/topic/${esc(topic)}" target="_blank" rel="noopener">${esc(topic)}</a> on Hedera testnet, latest 25 decisions.${list[0] ? ` ${esc(freshness(list[0].ts, Date.now()))}` : ""}</p>` +
+      (ctopic
+        ? `<p class="sentence">A second agent, the critic, checks every decision before any swap and can veto it (topic ` +
+          `<a href="https://hashscan.io/testnet/topic/${esc(ctopic)}" target="_blank" rel="noopener">${esc(ctopic)}</a>).</p>`
+        : "") +
       (list.length ? logSummary(list) : "") +
-      logTable(list, topic, 5);
+      logTable(list, topic, 5, ctopic);
     const all = box.querySelector<HTMLButtonElement>("#log-all");
     all?.addEventListener("click", () => {
       const open = all.textContent!.startsWith("Show all");
