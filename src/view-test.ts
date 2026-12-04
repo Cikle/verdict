@@ -14,6 +14,7 @@ import { animateVerdict } from "./live";
 import type { Block, Rule, Timeframe } from "./rule";
 import { luckHtml, recordTested, resetTested } from "./luck";
 import { validateRule } from "./validate";
+import { mountCustomRun } from "./view-agent";
 
 // Saved samples load on first use, so they stay out of the main bundle.
 const SAMPLES = [
@@ -129,8 +130,9 @@ async function run() {
       ]) +
       `<div class="about"><p class="sentence">${esc(describe(rule))}</p>` +
       `<p>Rule hash ${hashChip(hash, `#/v/${hash}`)}</p><p class="muted">Tested here, not registered anywhere.</p></div>` +
-      `</div><div class="robust-box"><button id="robust" type="button">Check robustness</button><p class="muted">Runs the same rule on other coins and on a later period. A rule that only works once is probably luck.</p><div id="robust-out" aria-live="polite"></div></div>`,
+      `</div><div class="robust-box"><button id="robust" type="button">Check robustness</button><p class="muted">Runs the same rule on other coins and on a later period. A rule that only works once is probably luck.</p><div id="robust-out" aria-live="polite"></div></div><div class="robust-box" id="custom-run"></div>`,
     );
+    mountCustomRun($("custom-run"), "Your rule", rule, hash, { verdict: r.verdict, percentile: r.percentile, trades: r.real.nTrades });
     const rb = $<HTMLButtonElement>("robust");
     rb.addEventListener("click", () => void checkRobustness(rule, $("robust-out"), rb));
   } catch (e) {

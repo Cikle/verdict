@@ -32,7 +32,7 @@ import { sliceWindow } from "../src/data";
 import { ruleHash } from "../src/hash";
 import type { Rule } from "../src/rule";
 import { runVerdict } from "../src/twins";
-import { forwardFacts, logSummary, logTable } from "../src/view-agent";
+import { customFacts, forwardFacts, logSummary, logTable } from "../src/view-agent";
 import { loadFixture } from "./helpers";
 
 const H = "a".repeat(64);
@@ -170,6 +170,17 @@ describe("forwardFacts", () => {
     expect(open).toMatchObject({ verdict: "NOT ENOUGH TRADES", percentile: 0, trades: 2 });
     expect(open.note).toMatch(/2/);
     expect(forwardFacts(null, 2, e, Date.parse("2027-01-02T00:00:00Z")).note).toBe("Forward window closed 2026-12-31 with 2 trades (needs 5)");
+  });
+});
+
+describe("customFacts", () => {
+  const t = { name: "Your rule", hash: "ab".repeat(32), rule: DEMO.rule, demo: false, known: { verdict: "FAIL", percentile: 0.4, trades: 12 } };
+  it("builds facts from the test's verdict and is refused by the guard unless PASS", () => {
+    const f = customFacts(t, "entry");
+    expect(f).toMatchObject({ demo: false, verdict: "FAIL", percentile: 0.4, trades: 12, signal: "entry" });
+    expect(guard({ action: "buy", size: 5, reason: "x" }, f).action).toBe("hold");
+    const p = customFacts({ ...t, known: { verdict: "PASS", percentile: 0.97, trades: 12 } }, "entry");
+    expect(guard({ action: "buy", size: 5, reason: "x" }, p).action).toBe("buy");
   });
 });
 
