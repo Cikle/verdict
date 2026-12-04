@@ -41,7 +41,7 @@ const ensApp = (name: string) => `https://sepolia.app.ens.domains/${name}?tab=re
 export function ensHtml(name: string, records: Record<string, string> | null | Error, heading = "Name"): string {
   const head = `<h2>${esc(heading)}</h2><p class="lead">${ext(ensApp(name), name)} on ENS (Sepolia). Records resolved live from Sepolia through the ENS UniversalResolver, not copied from this site.</p>`;
   if (records === null) return head + `<p class="loading">Reading ${esc(name)} from Sepolia...</p>`;
-  if (records instanceof Error) return head + `<p class="muted">Could not read Sepolia: ${esc(records.message)}</p>`;
+  if (records instanceof Error) return head + `<p class="muted">Couldn't read ENS right now (${esc(records.message)}). Try again in a minute; this says nothing about the records.</p>`;
   const set = Object.entries(records).filter(([, v]) => v);
   if (set.length === 0) return head + `<p class="muted">This name has no records yet.</p>`;
   const val = (v: string) => (/^https:\/\/[^\s"<>]+$/.test(v) ? ext(v, v) : esc(v));

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { secp256k1 } from "@noble/curves/secp256k1";
 import { bytesToHex, hexToBytes, utf8ToBytes } from "@noble/hashes/utils";
 import {
@@ -19,8 +19,8 @@ import {
 } from "../src/ens";
 import { ensHtml } from "../src/onchain";
 import { addressOf, rlp, signTx } from "../scripts/evm";
-import { CONSENT_TYPEHASH, REGISTRY_OWNER_ROLES, RESOLVER_OWNER_ROLES, consentDigest, consentDomain, consentKeys, consentValue, registrationUri, resultText } from "../scripts/ens-write";
-import type { RegistryEntry } from "../src/registry";
+import { CONSENT_TYPEHASH, REGISTRY_OWNER_ROLES, RESOLVER_OWNER_ROLES, consentDigest, consentDomain, consentKeys, consentLive, consentPublished, consentValue, registrationUri, resultText } from "../scripts/ens-write";
+import type { RegistryEntry, RegistryResult } from "../src/registry";
 
 const enc = (s: string) => bytesToHex(utf8ToBytes(s));
 /** ABI (bytes result, address resolver) wrapping an ABI string, as UniversalResolver.resolve returns it. */
@@ -166,6 +166,47 @@ describe("live read (mocked RPC)", () => {
     expect(h).toContain("resolved live from Sepolia");
     expect(ensHtml("a.verdict.eth", {})).toContain("no records yet");
     expect(ensHtml("a.verdict.eth", new Error("HTTP 429"))).toContain("HTTP 429");
+  });
+
+  it("a per-call RPC error (not a revert) is a read failure, not an empty record", async () => {
+    const mk = (error: { code?: number; message: string }) =>
+      (async (_url: string, init: { body: string }) => {
+        const req = JSON.parse(init.body) as { id: number }[];
+        return { ok: true, json: async () => [{ id: req[0]!.id, result: urReturn("0xabc") }, { id: req[1]!.id, error }] };
+      }) as unknown as typeof fetch;
+    const read = (f: typeof fetch) => resolveTexts("a.verdict.eth", ["a", "b"], "http://rpc", f);
+    await expect(read(mk({ code: -32005, message: "rate limit exceeded" }))).rejects.toThrow("rate limit");
+    expect((await read(mk({ code: 3, message: "x" })))["b"]).toBe("");
+    const dropped = (async (_u: string, init: { body: string }) => ({ ok: true, json: async () => [{ id: (JSON.parse(init.body) as { id: number }[])[0]!.id, result: "0x" }] })) as unknown as typeof fetch;
+    await expect(read(dropped)).rejects.toThrow("unanswered");
+    expect(ensHtml("a.verdict.eth", new Error("rate limit"))).toContain("Couldn't read ENS right now");
+    expect(ensHtml("a.verdict.eth", new Error("rate limit"))).not.toContain("no records yet");
+  });
+
+  it("consent: expired or empty is not published", async () => {
+    const value = (exp: number) => abiEncode([{ word: exp.toString(16).padStart(64, "0") }, bytesArg(new Uint8Array(65))]);
+    const now = 1_800_000_000;
+    expect(consentLive(value(now + 1000), now)).toBe(true);
+    expect(consentLive(value(now - 1), now)).toBe(false);
+    expect(consentLive("", now)).toBe(false);
+    // through consentPublished: UniversalResolver returns (bytes inner, address), inner = abi.encode(bytes value)
+    const ret = (v: string) => "0x" + abiEncode([bytesArg(hexToBytes(abiEncode([bytesArg(hexToBytes(v))]))), addressArg("0x" + "11".repeat(20))]);
+    const live = (v: string) =>
+      vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true, json: async () => ({ jsonrpc: "2.0", id: 1, result: ret(v) }) } as Response);
+    const cfg = { subregistry: "0x", rulesResolver: "0x", agentResolver: "0x" };
+    const acct = "0x" + "22".repeat(20);
+    live(value(Math.floor(Date.now() / 1000) - 5));
+    expect(await consentPublished(cfg, acct)).toBe(false);
+    live(value(Math.floor(Date.now() / 1000) + 5000));
+    expect(await consentPublished(cfg, acct)).toBe(true);
+    vi.restoreAllMocks();
+  });
+
+  it("result text does not depend on today's date", () => {
+    const e = { rule: { window: { start: "2026-12-04T00:00:00Z", end: "2027-01-04T00:00:00Z" } } } as RegistryEntry;
+    const r = { verdict: "PASS", percentile: 0.97, twins: 1000, trades: 40 } as RegistryResult;
+    expect(resultText(e, r, Date.parse("2027-01-05"))).toBe(resultText(e, r, Date.parse("2027-01-09")));
+    expect(resultText(e, r, 0)).toContain("2027-01-04");
   });
 
   it("result text while the forward test is open", () => {

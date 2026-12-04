@@ -149,7 +149,8 @@ async function writeTexts(sender: Sender, resolver: string, name: string, want: 
 }
 
 export function resultText(e: RegistryEntry, r: RegistryResult | null, nowMs: number): string {
-  if (r) return `${r.verdict}: beat ${Math.round(r.percentile * 100)}% of ${r.twins} twins over ${r.trades} trades (forward test, ${new Date(nowMs).toISOString().slice(0, 10)})`;
+  // No "today" in the text: a date that changes daily would rewrite every rule on every sync and spend gas.
+  if (r) return `${r.verdict}: beat ${Math.round(r.percentile * 100)}% of ${r.twins} twins over ${r.trades} trades (forward test ending ${e.rule.window.end.slice(0, 10)})`;
   return nowMs > Date.parse(e.rule.window.end)
     ? `NOT ENOUGH TRADES: window closed ${e.rule.window.end.slice(0, 10)}`
     : `open: forward test ${e.rule.window.start.slice(0, 10)} to ${e.rule.window.end.slice(0, 10)}`;
@@ -270,12 +271,28 @@ export async function ensureAgent(owner: Sender, cfg: EnsConfig, agent: string |
       // grantSetterRoles takes an example setter call; the role is scoped to its key (the value and name are ignored).
       const grants = [...AGENT_TEXT_KEYS.map((k) => setTextCall(AGENT_NAME, k, "")), ...consentKeys(agent).map((k) => setDataCall(AGENT_NAME, k, "0x"))];
       extra.push(...grants.map((g) => calldata("grantSetterRoles(bytes,address)", [bytesArg(hexToBytes(g.slice(2))), addressArg(agent)])));
-      if (cfg.agent) console.log(`note: the old agent ${cfg.agent} keeps its roles; revoke them by hand if it is retired`);
+      // A rotated key must not keep writing: revoke whatever the old agent still holds (idempotent: nothing left, nothing sent).
+      if (cfg.agent) extra.push(...(await revokeCalls(cfg, cfg.agent)));
     }
   }
   await writeTexts(owner, cfg.agentResolver, AGENT_NAME, want, dry, extra);
   if (agent && !dry) writeConfig((cfg = { ...cfg, agent }));
   return cfg;
+}
+
+/**
+ * revokeRoles calls for every key the agent was delegated on agent.verdict.eth. The role resource of a record key is
+ * getRecordId(node) ^ keccak256(key) (checked against the live resolver). Only keys the account still holds roles on.
+ */
+export async function revokeCalls(cfg: EnsConfig, oldAgent: string): Promise<string[]> {
+  const rid = BigInt("0x" + word0(await call(cfg.agentResolver, calldata("getRecordId(bytes32)", [wordArg(namehash(AGENT_NAME))]))));
+  const out: string[] = [];
+  for (const k of [...AGENT_TEXT_KEYS, ...consentKeys(oldAgent)]) {
+    const resource = rid ^ BigInt("0x" + bytesToHex(keccak_256(utf8ToBytes(k))));
+    const held = BigInt("0x" + word0(await call(cfg.agentResolver, calldata("roles(uint256,address)", [uintArg(resource), addressArg(oldAgent)]))));
+    if (held !== 0n) out.push(calldata("revokeRoles(uint256,uint256,address)", [uintArg(resource), uintArg(held), addressArg(oldAgent)]));
+  }
+  return out;
 }
 
 // ---------------- called by the agent with its own key ----------------
@@ -327,10 +344,13 @@ export async function publishAgentConsent(agentKey: string): Promise<string> {
   return (await s.send(cfg.agentResolver, multicall(calls), "agent consent (ENSIP-28)")).hash;
 }
 
-/** Is the agent's ENSIP-28 consent record set on agent.verdict.eth? */
+/** A consent value is abi.encode(uint256 expiresAt, bytes sig): live only while expiresAt is in the future. */
+export const consentLive = (valueHex: string, nowSec: number): boolean => valueHex.length >= 64 && BigInt("0x" + valueHex.slice(0, 64)) > BigInt(nowSec);
+
+/** Is the agent's ENSIP-28 consent record set on agent.verdict.eth and not expired? */
 export async function consentPublished(cfg: EnsConfig, account: string): Promise<boolean> {
   // PermissionedResolver answers only through resolve(name, call) (ENSIP-10), so read via the UniversalResolver.
-  return (await liveBytes(AGENT_NAME, dataCall(AGENT_NAME, consentKeys(account)[1]!))).length > 0;
+  return consentLive(await liveBytes(AGENT_NAME, dataCall(AGENT_NAME, consentKeys(account)[1]!)), Math.floor(Date.now() / 1000));
 }
 
 const dataCall = (name: string, key: string) => calldata("data(bytes32,string)", [wordArg(namehash(name)), stringArg(key)]);

@@ -103,17 +103,25 @@ export function decodeResolvedText(ret: string): string {
   return decodeString(decodeBytesAt(ret.replace(/^0x/, "")));
 }
 
-type RpcRes = { id: number; result?: string; error?: { message: string } };
+type RpcRes = { id: number; result?: string; error?: { code?: number; message: string } };
+const isRevert = (e: { code?: number; message: string }) => e.code === 3 || /revert/i.test(e.message);
 
-/** eth_call batch in one HTTP request. A reverted call (no resolver, unknown name) gives null. */
+/** eth_call batch in one HTTP request. A reverted call (no resolver, unknown name) gives null; any other per-call error (rate limit, batch limit) or a missing answer throws. */
 export async function ethCalls(calls: { to: string; data: string }[], rpc = SEPOLIA_RPC, fetchFn: typeof fetch = fetch): Promise<(string | null)[]> {
   const body = calls.map((c, id) => ({ jsonrpc: "2.0", id, method: "eth_call", params: [c, "latest"] }));
   const res = await fetchFn(rpc, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   if (!res.ok) throw new Error(`Sepolia RPC answered HTTP ${res.status}`);
   const out = (await res.json()) as RpcRes[] | RpcRes;
   if (!Array.isArray(out)) throw new Error(out.error?.message ?? "Sepolia RPC error");
-  const byId = new Map(out.map((r) => [r.id, r.result && r.result !== "0x" ? r.result : null]));
-  return calls.map((_, i) => byId.get(i) ?? null);
+  const byId = new Map<number, string | null>();
+  for (const r of out) {
+    if (r.error && !isRevert(r.error)) throw new Error(r.error.message || "Sepolia RPC error");
+    byId.set(r.id, r.result && r.result !== "0x" ? r.result : null);
+  }
+  return calls.map((_, i) => {
+    if (!byId.has(i)) throw new Error("Sepolia RPC left a call unanswered");
+    return byId.get(i)!;
+  });
 }
 
 /** Text records of one name, resolved live; a missing record is "". */
