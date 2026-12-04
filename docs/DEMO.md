@@ -33,6 +33,7 @@ Open the site on "Test a rule". Say: "Anyone can show you a backtest that looks 
 1. In "Your idea", type: `Buy bitcoin after a big dip, sell when it recovers`. Click "Draft a rule".
 2. Say: "Ideas start in words. The helper turns them into an exact rule and asks when something is unclear, like how big a dip. Its answer goes through the same validator as a hand-written rule, so it can't invent a rule the app won't run."
 3. If it asks a question, answer it once and click "Answer and redraft". Then move on: the demo uses rule A below.
+4. If it shows an error, skip 1b (about 20 s shorter) and go on with section 2. It only works on the live site, not on `npm run dev`.
 
 ## 2. Write a rule (40 s)
 
@@ -62,8 +63,8 @@ Only if time is left over at the end: change both 50s to 20, click Run. FAIL, be
 ## 5. On-chain gate (20 s)
 
 1. Scroll to "On-chain gate" under the registry list.
-2. Say: "This Uniswap v4 hook on Sepolia lets a wallet swap only if Verdict marked it PASS."
-3. Click "See the swap on Etherscan": the PASS wallet's swap went through. The "ENS name" row shows the same rule hash and result as text records on `verdict.eth`.
+2. Say: "This Uniswap v4 hook on Sepolia lets a wallet swap only if its recorded verdict is PASS. This demo wallet was marked PASS to show the gate; the registered rule's own forward test runs until January."
+3. Click "See the swap on Etherscan": the PASS-marked wallet's swap went through. Click the "ENS name" link: the records tab of `verdict.eth` shows the rule hash and the result "open: forward test".
 4. Say: "A wallet marked FAIL gets NotPassed and the swap never happens." If asked, show the `cast call` and its revert from contracts/README.md.
 
 ## 6. What's next (10 s)

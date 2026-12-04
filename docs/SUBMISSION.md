@@ -8,7 +8,7 @@ Verdict
 
 ## Short description (one line)
 
-Is your trading rule better than luck? Verdict tests it against 1,000 random twins, timestamps it on Hedera first, and lets only PASS strategies swap through a Uniswap v4 gate.
+Is your trading rule better than luck? Verdict tests it against 1,000 random twins, timestamps it on Hedera first, and a Uniswap v4 gate lets only wallets with a PASS verdict swap.
 
 ## Description
 
@@ -19,8 +19,8 @@ Verdict asks one question: does this rule beat random trading with the same habi
 Three on-chain pieces make the verdict something others can rely on:
 
 - Hedera Consensus Service timestamps the rule's hash before its test window starts, so nobody can pick the winner afterwards.
-- A Uniswap v4 hook on Sepolia lets a wallet swap only if its strategy's verdict is PASS.
-- `verdict.eth` on Sepolia carries the rule hash, the result and the Hedera reference as ENS text records.
+- A Uniswap v4 hook on Sepolia lets a wallet swap only if its recorded verdict is PASS.
+- `verdict.eth` on Sepolia carries the rule hash, the result (open until the forward test ends) and the Hedera reference as ENS text records.
 
 The test runs entirely in the browser, seeded by the rule hash, so anyone with the rule JSON gets the same verdict.
 
@@ -30,7 +30,7 @@ TypeScript and Vite, no framework; the backtester and twin test are plain functi
 
 Hedera: the register script writes the hash and test window to a Consensus Service topic (0.0.11720065) with the Hedera SDK. The site checks it with plain `fetch` against the public mirror node and re-hashes the rule in the browser.
 
-Uniswap v4: `VerdictGate` is a `beforeSwap` hook (Foundry, forge tests and a Sepolia fork test). The owner records each strategy wallet's result; any other wallet's swap reverts with `NotPassed`. Deployed on Sepolia with a demo pool and a real PASS swap.
+Uniswap v4: `VerdictGate` is a `beforeSwap` hook (Foundry, forge tests and a Sepolia fork test). The owner (the attester) records each strategy wallet's result; a wallet without a PASS reverts with `NotPassed`. Deployed on Sepolia with a demo pool. For the demo the attester marked its own wallet PASS by hand, since the registered rule's forward test runs until 4 Jan 2027; the swap shows the gate works, not a tested edge.
 
 ENS: Sepolia now runs ENSv2, where the public resolver rejects new names, so Verdict ships its own small text resolver (`VerdictText`) and sets the records on `verdict.eth`.
 
@@ -44,7 +44,7 @@ Built from scratch during the event; every change went through a pull request wi
 - Repo: https://github.com/Cikle/verdict
 - Hedera topic: https://hashscan.io/testnet/topic/0.0.11720065
 - Gate: https://sepolia.etherscan.io/address/0x2875138e705CEAfc4B1c94133c84575E01BA0080
-- PASS swap: https://sepolia.etherscan.io/tx/0x5bc6f27deddca800d081cffc3a2e9f8be9a3907eadafd0d07b1b4a5432aefd44
+- Swap by the PASS-marked demo wallet: https://sepolia.etherscan.io/tx/0x5bc6f27deddca800d081cffc3a2e9f8be9a3907eadafd0d07b1b4a5432aefd44
 - ENS: https://sepolia.app.ens.domains/verdict.eth
 
 ## Partner prizes (pick up to 3)
@@ -55,11 +55,15 @@ Verdict uses Hedera Consensus Service as a public notary for trading rules. Befo
 
 ### Uniswap Foundation
 
-`VerdictGate` is a Uniswap v4 `beforeSwap` hook that turns a statistical verdict into a trading permission: a wallet can swap through the gated pool only if its strategy passed the random-twin test. It is deployed on Sepolia with a demo pool; a PASS wallet's swap went through on-chain, and a FAIL wallet's swap reverts with `NotPassed`. This is a building block for agent marketplaces: a pool or vault that only lets in strategies with a pre-registered, reproducible edge.
+`VerdictGate` is a Uniswap v4 `beforeSwap` hook that turns a statistical verdict into a trading permission: a wallet can swap through the gated pool only if the attester recorded a PASS for its strategy. It is deployed on Sepolia with a demo pool: a wallet marked PASS swapped on-chain, and a wallet marked FAIL reverts with `NotPassed`. The demo wallet was marked by hand to show the mechanism, since the registered forward test only ends on 4 Jan 2027. Today the owner is a trusted attester; next, the result would come from a Hedera-anchored verdict anyone can re-run. This is a building block for agent marketplaces: a pool or vault that only lets in strategies with a pre-registered, reproducible edge.
 
 ### ENS
 
-`verdict.eth` on Sepolia publishes a strategy's verdict where wallets and agents already look: text records hold the rule hash, the result, the Hedera topic and message, and the gate address. Sepolia's ENSv2 public resolver refuses new names, so Verdict ships its own minimal text resolver (`VerdictText`, with forge tests and a fork test). The roadmap is one subname per registered rule, so an agent's ENS name carries its track record.
+`verdict.eth` on Sepolia publishes a strategy's verdict where wallets and agents already look: text records hold the rule hash, the result (today "open: forward test 2026-12-04 to 2027-01-04"), the Hedera topic and message, and the gate address. Sepolia's ENSv2 public resolver refuses new names, so Verdict ships its own minimal text resolver (`VerdictText`, with forge tests and a fork test). The roadmap is one subname per registered rule, so an agent's ENS name carries its track record.
+
+### AI (only if the prize page lists an AI track)
+
+Verdict's AI helper turns a trading idea in plain words into an exact rule. A Cloudflare Pages Function sends the idea to Claude with a fixed JSON schema; when something is unclear (how big a dip? how long to hold?) it asks instead of guessing. Its answer then goes through the same validator as a hand-written rule, so the model can never produce a rule the app would not run, and the user confirms the rule before testing it. The API key stays on the server with a monthly spend limit.
 
 ## Video (2 to 4 min, Cikle records)
 
@@ -79,6 +83,6 @@ Recording on the old laptop:
 
 - Video uploaded, length between 2:00 and 4:00.
 - Repo public, README live link works.
-- Up to 3 partner prizes picked: Hedera, Uniswap Foundation, ENS.
+- Up to 3 partner prizes picked: Hedera, Uniswap Foundation, ENS (swap one for AI only if an AI track pays more and fits better).
 - "Partner Prizes Only" if you don't want to pitch live.
 - Submit by Sun 6 Dec 16:00, two hours before the deadline.
