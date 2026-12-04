@@ -301,6 +301,31 @@ export async function fetchLog(topic: string, all = false, fetchFn: typeof fetch
   return out;
 }
 
+/** The executed trades (a buy or sell with a swap tx) in a list, order kept. A buy or sell that did not execute is a hold in effect. */
+export const tradesOf = <T extends LogEntry>(list: T[]): T[] => list.filter((e) => e.action !== "hold" && !!e.tx);
+
+export const TRADE_SCAN_CAP = 2000;
+
+/** Pages through the whole topic, newest first, until the mirror node has no next page or `cap` messages were read. Trades never fall out of a 25-message window. */
+export async function fetchTrades(topic: string, fetchFn: typeof fetch = fetch, cap = TRADE_SCAN_CAP): Promise<{ trades: Logged[]; scanned: number; capped: boolean }> {
+  if (!TOPIC_RE.test(topic)) throw new Error("bad topic id");
+  const trades: Logged[] = [];
+  let scanned = 0;
+  let path: string | null = `/api/v1/topics/${topic}/messages?order=desc&limit=100`;
+  while (path && scanned < cap) {
+    const res = await fetchFn(MIRROR + path);
+    if (!res.ok) throw new Error(`The mirror node answered HTTP ${res.status}.`);
+    const page = (await res.json()) as { messages?: { message: string; sequence_number: number; consensus_timestamp: string }[]; links?: { next?: string | null } };
+    for (const m of page.messages ?? []) {
+      scanned++;
+      const e = decodeLog(new TextDecoder().decode(Uint8Array.from(atob(m.message), (c) => c.charCodeAt(0))));
+      if (e) trades.push(...tradesOf([{ ...e, seq: m.sequence_number, ts: m.consensus_timestamp }]));
+    }
+    path = page.links?.next ?? null;
+  }
+  return { trades, scanned, capped: path !== null };
+}
+
 /** Token units a rule holds: its logged buys minus sells. */
 export const positionOf = (log: LogEntry[], hash: string) =>
   log.reduce((p, e) => (e.rule !== hash || !e.tx || !e.amt ? p : e.action === "buy" ? p + e.amt : e.action === "sell" ? p - e.amt : p), 0);

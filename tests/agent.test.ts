@@ -9,6 +9,8 @@ import {
   decodeLog,
   encodeLog,
   fetchLog,
+  fetchTrades,
+  tradesOf,
   guard,
   guardSteps,
   liveSignal,
@@ -337,5 +339,28 @@ describe("decision log", () => {
     expect(await fetchLog("0.0.9", true, fake)).toEqual([{ ...e, seq: 2, ts: "2.0" }]);
     expect(urls).toHaveLength(2);
     await expect(fetchLog("0.0.9; x", false, fake)).rejects.toThrow(/topic/);
+  });
+  it("finds trades past the first page, skips holds and unexecuted buys, stops at the end or the cap", async () => {
+    const b64 = (s: string) => Buffer.from(s).toString("base64");
+    const msg = (x: object, seq: number) => ({ message: b64(encodeLog({ ...e, ...x } as LogEntry)), sequence_number: seq, consensus_timestamp: `${seq}.0` });
+    const buy = { action: "buy", size: 3, tx: "0.0.5-1700000000-1" };
+    const pages: Record<string, unknown> = {
+      "/api/v1/topics/0.0.9/messages?order=desc&limit=100": { messages: [msg({ action: "hold" }, 4), msg({ action: "buy", size: 3, tx: undefined }, 3)], links: { next: "/p2" } },
+      "/p2": { messages: [msg(buy, 2), msg({ action: "hold" }, 1)], links: { next: null } },
+    };
+    const urls: string[] = [];
+    const fake = (async (u: string) => {
+      urls.push(u);
+      return { ok: true, status: 200, json: async () => pages[u.replace(/^https:\/\/[^/]+/, "")] } as Response;
+    }) as unknown as typeof fetch;
+    const r = await fetchTrades("0.0.9", fake);
+    expect(r.trades.map((t) => t.seq)).toEqual([2]);
+    expect(r).toMatchObject({ scanned: 4, capped: false });
+    expect(urls).toHaveLength(2);
+    urls.length = 0;
+    const capped = await fetchTrades("0.0.9", fake, 2); // cap reached after page 1: page 2 is not read
+    expect(capped).toMatchObject({ trades: [], scanned: 2, capped: true });
+    expect(urls).toHaveLength(1);
+    expect(tradesOf([{ ...e, action: "sell", tx: "0.0.5-1-1" }, { ...e, action: "hold" }])).toHaveLength(1);
   });
 });
