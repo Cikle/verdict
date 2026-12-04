@@ -77,7 +77,9 @@ export function isHederaInfo(h: unknown): h is HederaInfo {
   );
 }
 
-export const hashscanUrl = (h: HederaInfo) => `https://hashscan.io/testnet/topic/${h.topic_id}/message/${h.seq}`;
+// HashScan has no page per topic message; the message's transaction page (by consensus timestamp) shows it.
+export const hashscanMsg = (ts: string) => `https://hashscan.io/testnet/transaction/${ts}`;
+export const hashscanUrl = (h: HederaInfo) => hashscanMsg(h.consensus_timestamp);
 
 /** A registered rule is a forward test: its window must start after the registration time. */
 export function forwardCheck(rule: Rule, nowMs: number): string | null {

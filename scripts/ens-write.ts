@@ -20,6 +20,9 @@ import {
   agentRegistrationKey,
   bytesArg,
   calldata,
+  CONSENT_TYPEHASH,
+  consentDigest,
+  consentDomain,
   decodeBytesAt,
   decodeString,
   dnsEncode,
@@ -34,14 +37,17 @@ import {
   wordArg,
   type AbiArg,
 } from "../src/ens";
+import { demoEntry } from "../src/agent";
 import { describe } from "../src/describe";
-import { forwardProgressText } from "../src/explain";
+import { forwardProgressText, forwardStart } from "../src/explain";
 import { checkOnChain } from "../src/hedera";
 import { GATE } from "../src/onchain";
 import type { RegistryEntry, RegistryResult } from "../src/registry";
 import { addressOf, call, rawKey, rpc, SEPOLIA_CHAIN_ID, Sender } from "./evm";
 
 export const SITE = "https://verdict-84k.pages.dev";
+/** MCP server (functions/api/mcp.ts), published as agent-endpoint[mcp] and as an ERC-8004 service. */
+export const MCP_ENDPOINT = `${SITE}/api/mcp`;
 export const ETH_REGISTRY = "0xd4ebcbbdf463c9c45784603db0ddd499bc44a8b4";
 export const VERIFIABLE_FACTORY = "0xda70306c98e97ece36f997a21368e53298572991";
 export const USER_REGISTRY_IMPL = "0x9bd8a88719068d09ecee662f36c0e3856708366a";
@@ -154,9 +160,7 @@ export function resultText(e: RegistryEntry, r: RegistryResult | null, nowMs: nu
   if (r) return `${r.verdict}: beat ${Math.round(r.percentile * 100)}% of ${r.twins} twins over ${r.trades} trades (forward test ending ${e.rule.window.end.slice(0, 10)})`;
   if (nowMs > Date.parse(e.rule.window.end)) return `NOT ENOUGH TRADES: window closed ${e.rule.window.end.slice(0, 10)}`;
   // The trade count changes the text only when a trade happens, so it costs gas only then.
-  return trades !== undefined && e.registered_at
-    ? `open: ${forwardProgressText(trades, e.registered_at)}`
-    : `open: forward test ${e.rule.window.start.slice(0, 10)} to ${e.rule.window.end.slice(0, 10)}`;
+  return `open: ${forwardProgressText(trades ?? 0, forwardStart(e))}`;
 }
 
 /** The text records of a rule name. `result` is the forward result now (null while open). */
@@ -199,8 +203,34 @@ export async function syncRules(
   }
 }
 
+/**
+ * The agent's demo rule is not in the registry (no Hedera registration), but the agent trades it, so it gets a subname too.
+ * Its result is the backtest on the saved candles, as computed by the gate step (`result`).
+ */
+export async function syncDemo(owner: Sender, cfg: EnsConfig, hash: string, result: { verdict: string; percentile: number; trades: number } | undefined, dry: boolean) {
+  const name = ruleName(hash);
+  await ensureSubname(owner, cfg, name, cfg.rulesResolver, dry);
+  const { rule } = await demoEntry();
+  await writeTexts(
+    owner,
+    cfg.rulesResolver,
+    name,
+    {
+      "verdict.rule": "0x" + hash,
+      "verdict.result": result
+        ? `${result.verdict}: beat ${Math.round(result.percentile * 100)}% of 1,000 twins over ${result.trades} trades (backtest on saved candles, ${rule.window.start.slice(0, 10)} to ${rule.window.end.slice(0, 10)})`
+        : "not computed",
+      "verdict.hedera": "none: demo rule, not registered on Hedera",
+      "verdict.gate": `sepolia:${GATE.address}`,
+      url: `${SITE}/#/v/${hash}`,
+      description: `Verdict demo rule, the one the agent trades: ${describe(rule)}`,
+    },
+    dry,
+  );
+}
+
 export const AGENT_CONTEXT =
-  "Verdict agent. It trades only rules whose Verdict is PASS (the rule beat at least 95% of 1,000 random twins in a forward test). " +
+  "Verdict agent. It trades only rules whose Verdict is PASS (the rule beat at least 95% of 1,000 random twins: a forward test for registered rules, a backtest for the demo rule). " +
   "It swaps on Hedera testnet and logs every decision to a Hedera Consensus Service topic. " +
   `Rules it may trade are listed as r-<hash>.${ENS_PARENT}; each carries verdict.rule, verdict.result and verdict.hedera. ` +
   "Its latest decision is in the text record agent.decision (written by the agent's own key), the HCS reference in agent.hcs.";
@@ -215,6 +245,7 @@ export function registrationUri(agentId?: string): string {
     services: [
       { name: "web", endpoint: SITE },
       { name: "ENS", endpoint: AGENT_NAME, version: "v1" },
+      { name: "MCP", endpoint: MCP_ENDPOINT, version: "2025-11-25" },
       ...(h.account_id ? [{ name: "Hedera account", endpoint: `hedera:testnet:${h.account_id}` }] : []),
       ...(h.topic_id ? [{ name: "HCS decision log", endpoint: `https://hashscan.io/testnet/topic/${h.topic_id}` }] : []),
       ...(h.critic_topic_id ? [{ name: "HCS critic reviews", endpoint: `https://hashscan.io/testnet/topic/${h.critic_topic_id}` }] : []),
@@ -268,6 +299,7 @@ export async function ensureAgent(owner: Sender, cfg: EnsConfig, agent: string |
     url: SITE,
     "agent-context": AGENT_CONTEXT,
     "agent-endpoint[web]": SITE,
+    "agent-endpoint[mcp]": MCP_ENDPOINT,
     ...(agentId ? { [agentRegistrationKey(SEPOLIA_CHAIN_ID, ERC8004_IDENTITY, agentId)]: "1" } : {}),
   };
   // ENSIP-31: USDC on Sepolia first, then native Sepolia ETH. ERC-7930 addresses concatenated.
@@ -329,15 +361,8 @@ export async function updateAgentRecords(agentKey: string, records: Partial<Reco
   return (await s.send(cfg.agentResolver, multicall(calls), `agent records (${calls.length})`)).hash;
 }
 
-// ENSIP-28 consent: EIP-712, domain {name, version, chainId} without verifyingContract.
-const k256 = (s: string) => bytesToHex(keccak_256(utf8ToBytes(s)));
-export const CONSENT_TYPEHASH = k256("Consent(bytes32 node,uint256 accountChainId,address account,uint256 expiresAt)");
-export const consentDomain = (chainId = SEPOLIA_CHAIN_ID) =>
-  bytesToHex(keccak_256(hexToBytes(k256("EIP712Domain(string name,string version,uint256 chainId)") + k256("ENS Name Owned Accounts") + k256("1") + uintArg(chainId).word)));
-export function consentDigest(node: string, account: string, expiresAt: number, chainId = SEPOLIA_CHAIN_ID): Uint8Array {
-  const struct = keccak_256(hexToBytes(CONSENT_TYPEHASH + wordArg(node).word + uintArg(chainId).word + addressArg(account).word + uintArg(expiresAt).word));
-  return keccak_256(new Uint8Array([0x19, 0x01, ...hexToBytes(consentDomain(chainId)), ...struct]));
-}
+// ENSIP-28 consent digest lives in src/ens.ts (the site checks the signature too).
+export { CONSENT_TYPEHASH, consentDigest, consentDomain };
 /** abi.encode(uint256 expiresAt, bytes signature) with a 65-byte r|s|v signature by the account itself. */
 export function consentValue(agentKey: string, node: string, expiresAt: number): string {
   const sig = secp256k1.sign(consentDigest(node, addressOf(rawKey(agentKey)), expiresAt), rawKey(agentKey));

@@ -33,13 +33,14 @@ export function review(d: Decision, s?: CriticState): Review {
     if (d.size > held) return veto(`sell: size ${d.size} is above the ${held} units held`);
     return { call: "concur", why: `sell ${d.size} units: position on the log matches the account` };
   }
+  // A buy with `ref` runs a large order the owner approved: it may exceed the trade limit and needs no fresh entry signal.
   if (s.verdict !== "PASS") return veto(`buy: verdict recomputed as ${s.verdict}, not PASS`);
-  if (s.signal !== "entry") return veto(`buy: fresh signal is ${s.signal}, not entry`);
+  if (!d.ref && s.signal !== "entry") return veto(`buy: fresh signal is ${s.signal}, not entry`);
   if (s.position > 0) return veto("buy: the decision log shows this rule already holds a position");
-  if (d.size > MAX_TRADE_HBAR) return veto(`buy: ${d.size} HBAR is above the ${MAX_TRADE_HBAR} HBAR trade limit`);
+  if (!d.ref && d.size > MAX_TRADE_HBAR) return veto(`buy: ${d.size} HBAR is above the ${MAX_TRADE_HBAR} HBAR trade limit`);
   if (r2(s.spent + d.size) > MAX_DAY_HBAR) return veto(`buy: ${r2(s.spent)} HBAR already spent today, ${d.size} more breaks the ${MAX_DAY_HBAR} HBAR day limit`);
   if (r2(s.hbar - d.size) < RESERVE_HBAR) return veto(`buy: would leave ${r2(s.hbar - d.size)} HBAR, below the ${RESERVE_HBAR} HBAR reserve`);
-  return { call: "concur", why: `buy ${d.size} HBAR: PASS, entry signal, ${r2(s.spent)} of ${MAX_DAY_HBAR} HBAR spent today` };
+  return { call: "concur", why: `buy ${d.size} HBAR: PASS, ${d.ref ? `owner-approved order ${d.ref}` : "entry signal"}, ${r2(s.spent)} of ${MAX_DAY_HBAR} HBAR spent today` };
 }
 
 /** One HCS message per review, on the critic's topic. `of` is the decision it reviewed, e.g. "buy 5". */

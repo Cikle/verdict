@@ -1,7 +1,10 @@
 import { describe } from "./describe";
-import { esc, hashChip, verdictTag } from "./format";
-import { RULE_KEYS } from "./ens";
-import { fillEns, gateHtml } from "./onchain";
+import { wholePct } from "./explain";
+import { errorList, esc, hashChip, pc, verdictTag } from "./format";
+import { daysLeft, rankBoard, type BoardRow } from "./leaderboard";
+import { MIN_TRADES } from "./twins";
+import { forwardRow } from "./view-verdict";
+import { fillGate } from "./onchain";
 import { registryOnce, type RegistryEntry } from "./registry";
 
 export const windowText = (e: RegistryEntry) => `${e.rule.window.start.slice(0, 10)} to ${e.rule.window.end.slice(0, 10)}`;
@@ -33,14 +36,64 @@ const skeleton = () =>
   `<tr>${'<td><span class="sk"></span></td>'.repeat(6)}</tr>`.repeat(3) +
   `</tbody></table>`;
 
+const BOARD_HEAD = `<thead><tr><th>Rule</th><th>Trades</th><th>Return</th><th>Buy and hold</th><th>Days left</th><th>Verdict</th></tr></thead>`;
+const BOARD_HEAD_HTML =
+  `<h2>Live forward tests</h2><p class="lead">Tested only on prices after their timestamp, so nobody could fit them to the past. ` +
+  `A rule gets its verdict at ${MIN_TRADES} trades.</p>`;
+
+export function boardHtml(rows: BoardRow[], errors: string[], nowMs: number): string {
+  const body = rankBoard(rows)
+    .map((r) => {
+      const e = r.entry;
+      const verdict = r.verdict
+        ? verdictTag(r.verdict) + (r.percentile === undefined ? "" : ` <span class="muted">${esc(wholePct(r.percentile))}</span>`)
+        : `<span class="muted">Open</span>`;
+      return (
+        `<tr><td data-label="Rule">${esc(e.name)}<br>${hashChip(e.hash, `#/v/${e.hash}`)}</td>` +
+        `<td data-label="Trades" class="n">${r.trades} of ${MIN_TRADES}</td>` +
+        `<td data-label="Return" class="n">${r.ret === null ? "none yet" : esc(pc(r.ret))}</td>` +
+        `<td data-label="Buy and hold" class="n">${r.hold === null ? "none yet" : esc(pc(r.hold))}</td>` +
+        `<td data-label="Days left" class="n">${r.closed ? "closed" : daysLeft(e, nowMs)}</td>` +
+        `<td data-label="Verdict">${verdict}</td></tr>`
+      );
+    })
+    .join("");
+  return (
+    BOARD_HEAD_HTML +
+    (rows.length ? `<table class="list board">${BOARD_HEAD}<tbody>${body}</tbody></table>` : errors.length ? "" : `<p>No rule is in a forward test yet.</p>`) +
+    (errors.length ? errorList(errors) : "")
+  );
+}
+
+async function fillBoard(slot: HTMLElement, list: RegistryEntry[]) {
+  const live = list.filter((e) => e.hedera && e.registered_at);
+  if (live.length === 0) return void (slot.innerHTML = boardHtml([], [], Date.now()));
+  const now = Date.now();
+  const res = await Promise.allSettled(live.map((e) => forwardRow(e, now)));
+  const rows: BoardRow[] = [];
+  const errors: string[] = [];
+  res.forEach((r, i) => (r.status === "fulfilled" ? rows.push(r.value) : errors.push(`${live[i]!.name}: ${String((r.reason as Error)?.message ?? r.reason)}`)));
+  slot.innerHTML = boardHtml(rows, errors, now);
+}
+
 export async function renderRegistry(app: HTMLElement) {
-  app.innerHTML = `<h1>Registry</h1><p class="lead">Rules that were frozen with a hash before they were tested. Open one to see everything about it and to check a rule against its hash.</p><div id="reg">${skeleton()}</div>${gateHtml()}`;
-  const ens = app.querySelector<HTMLElement>(".ens-live");
-  if (ens) void fillEns(ens, ens.dataset.ens!, RULE_KEYS, "ENS name");
+  app.innerHTML =
+    `<h1>Registry: rules locked in before testing</h1><p class="lead">Each rule is locked by its hash; live rules were also timestamped on Hedera before their test began. ` +
+    `Nobody can tweak a rule after seeing its result: click a hash for its proof.</p>` +
+    `<div id="board" aria-live="polite">${BOARD_HEAD_HTML}<p class="muted">Loading the live candles…</p></div>` +
+    `<h2>All rules</h2><p class="lead">Rules marked example were tested on past prices only.</p><div id="reg">${skeleton()}</div>` +
+    `<div class="gate-live" aria-live="polite"></div>`;
+  void fillGate(app.querySelector<HTMLElement>(".gate-live")!);
   const box = document.getElementById("reg")!;
+  const board = document.getElementById("board")!; // looked up before any await: the user may leave the page
   try {
-    box.innerHTML = registryTable(await registryOnce());
+    const list = await registryOnce();
+    box.innerHTML = registryTable(list);
+    await fillBoard(board, list).catch((e) => {
+      board.innerHTML = `${BOARD_HEAD_HTML}${errorList([(e as Error).message])}`;
+    });
   } catch (e) {
     box.innerHTML = `<ul class="err"><li>${esc((e as Error).message)}</li></ul>`;
+    board.innerHTML = ""; // registry error above already explains it
   }
 }

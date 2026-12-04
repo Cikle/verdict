@@ -6,13 +6,20 @@ import {
   addressArg,
   agentRegistrationKey,
   bytesArg,
+  checkConsent,
+  decodeInterop,
   decodeResolvedText,
   dnsEncode,
+  eventKey,
   interopAddress,
   namehash,
+  parseAgentRegistrationKey,
+  parseName,
   resolveCall,
   resolveTexts,
+  ruleHashOf,
   ruleName,
+  ruleNameMismatch,
   stringArg,
   stringsArg,
   textCall,
@@ -106,14 +113,77 @@ describe("ENSIP keys", () => {
   it("ERC-8004 registration file", () => {
     const j = JSON.parse(Buffer.from(registrationUri("7").split(",")[1]!, "base64").toString()) as { type: string; services: { name: string; endpoint: string }[]; registrations: { agentId: number; agentRegistry: string }[] };
     expect(j.type).toBe("https://eips.ethereum.org/EIPS/eip-8004#registration-v1");
-    expect(j.services.map((s) => s.name)).toEqual(["web", "ENS", "Hedera account", "HCS decision log", "HCS critic reviews"]);
-    expect(j.services[2]!.endpoint).toMatch(/^hedera:testnet:0\.0\.\d+$/);
+    expect(j.services.map((s) => s.name)).toEqual(["web", "ENS", "MCP", "Hedera account", "HCS decision log", "HCS critic reviews"]);
+    expect(j.services[3]!.endpoint).toMatch(/^hedera:testnet:0\.0\.\d+$/);
     expect(j.registrations[0]).toEqual({ agentId: 7, agentRegistry: "eip155:11155111:0x8004A818BFB912233c491871b3d84c89A494BD9e" });
   });
 
   it("role bitmaps include the admin roles needed to delegate", () => {
     expect(RESOLVER_OWNER_ROLES & (1n << 132n)).toBe(1n << 132n); // ROLE_SET_TEXT_ADMIN
     expect(REGISTRY_OWNER_ROLES & 1n).toBe(1n); // ROLE_REGISTRAR
+  });
+});
+
+describe("read path", () => {
+  const H = "2b56d5431ba524de7fb9545b116f43a13543819e46bbd93f0b6197a34b9e7846";
+
+  it("parses names: trims, lowercases, needs two labels", () => {
+    expect(parseName("  R-2B56D543.Verdict.eth ")).toBe("r-2b56d543.verdict.eth");
+    expect(parseName("verdict.eth.")).toBe("verdict.eth");
+    expect(parseName("verdict")).toBeNull();
+    expect(parseName("a..eth")).toBeNull();
+    expect(parseName("<b>.eth")).toBeNull();
+    expect(parseName(H)).toBeNull();
+  });
+
+  it("verdict.rule must be a hash that fits an r-<8hex> name", () => {
+    expect(ruleHashOf("r-2b56d543.verdict.eth", "0x" + H)).toEqual({ hash: H });
+    expect(ruleHashOf("verdict.eth", "0x" + H.toUpperCase())).toEqual({ hash: H }); // any name may carry a rule
+    expect(ruleHashOf("r-2b56d543.verdict.eth", "")).toHaveProperty("error");
+    expect(ruleHashOf("r-2b56d543.verdict.eth", H)).toHaveProperty("error"); // no 0x
+    expect((ruleHashOf("r-deadbeef.verdict.eth", "0x" + H) as { error: string }).error).toContain("not deadbeef");
+  });
+
+  it("agent match check: the rule's own name must name exactly its hash", () => {
+    expect(ruleNameMismatch(H, "0x" + H)).toBeNull();
+    expect(ruleNameMismatch(H, "")).toContain("no verdict.rule");
+    expect(ruleNameMismatch(H, "0x" + H.slice(0, 63) + "0")).toContain("different rule"); // same 8-hex prefix, other hash
+    expect(ruleNameMismatch(H, "0x" + "ab".repeat(32))).toContain("not 2b56d543");
+  });
+
+  it("decodes ERC-7930 addresses, alone and back to back (ENSIP-31)", () => {
+    const usdc = "0x1c7d4b196cb0c7b01d743fbc6116a902379c7238";
+    expect(decodeInterop(interopAddress(1, "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"))).toEqual([{ chainId: 1, address: "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48" }]);
+    expect(decodeInterop(interopAddress(11155111, usdc) + interopAddress(11155111).slice(2))).toEqual([
+      { chainId: 11155111, address: usdc },
+      { chainId: 11155111, address: "" },
+    ]);
+    expect(decodeInterop("0x0002000001010100")).toBeNull(); // not version 1
+    expect(decodeInterop(interopAddress(1, usdc).slice(0, -2))).toBeNull(); // cut short
+    expect(decodeInterop("")).toBeNull();
+  });
+
+  it("reads registry and agent id back out of an ENSIP-25 key", () => {
+    const reg = "0x8004a818bfb912233c491871b3d84c89a494bd9e";
+    const key = agentRegistrationKey(11155111, reg, 11602);
+    expect(parseAgentRegistrationKey(key)).toEqual({ chainId: 11155111, registry: reg, agentId: "11602" });
+    expect(parseAgentRegistrationKey("agent-registration[0x0001000003aa36a700][1]")).toBeNull(); // no registry address
+    expect(parseAgentRegistrationKey("agent-context")).toBeNull();
+  });
+
+  it("takes the record key out of a resolver change event", () => {
+    expect(eventKey("0x" + abiEncode([stringArg("agent-registration[0x01][7]"), stringArg("1")]))).toBe("agent-registration[0x01][7]");
+    expect(eventKey("0x" + abiEncode([stringArg("payment-preference"), bytesArg(new Uint8Array([1, 2]))]))).toBe("payment-preference");
+    expect(eventKey("0x" + abiEncode([bytesArg(hexToBytes("056167656e74"))]))).toBeNull(); // a single bytes field: offset 0x20
+  });
+
+  it("checks an ENSIP-28 consent signature against the account", () => {
+    const key = "0x" + "42".repeat(32);
+    const v = consentValue(key, namehash("agent.verdict.eth"), 2_000_000_000).slice(2);
+    expect(checkConsent(v, "agent.verdict.eth", addressOf(key))).toEqual({ expiresAt: 2_000_000_000, signed: true });
+    expect(checkConsent(v, "other.verdict.eth", addressOf(key))?.signed).toBe(false);
+    expect(checkConsent(v, "agent.verdict.eth", "0x" + "11".repeat(20))?.signed).toBe(false);
+    expect(checkConsent("00", "agent.verdict.eth", addressOf(key))).toBeNull();
   });
 });
 
@@ -164,7 +234,7 @@ describe("live read (mocked RPC)", () => {
     expect(h).toContain('<a href="https://x.dev/#/v/1"');
     expect(h).not.toContain("<b>");
     expect(h).not.toContain("<code>empty</code>");
-    expect(h).toContain("resolved live from Sepolia");
+    expect(h).toContain("Read live from ENS on Sepolia");
     expect(ensHtml("a.verdict.eth", {})).toContain("no records yet");
     expect(ensHtml("a.verdict.eth", new Error("HTTP 429"))).toContain("HTTP 429");
   });
@@ -212,9 +282,11 @@ describe("live read (mocked RPC)", () => {
 
   it("result text while the forward test is open", () => {
     const e = { rule: { window: { start: "2026-12-04T00:00:00Z", end: "2027-01-04T00:00:00Z" } } } as RegistryEntry;
-    expect(resultText(e, null, Date.parse("2026-12-10"))).toBe("open: forward test 2026-12-04 to 2027-01-04");
+    expect(resultText(e, null, Date.parse("2026-12-10"))).toBe("open: Forward test: 0 of 5 trades so far (needs 5), since 2026-12-04");
     expect(resultText(e, null, Date.parse("2027-02-01"))).toMatch(/^NOT ENOUGH TRADES/);
     const reg = { ...e, registered_at: "2026-12-04T10:00:00.000Z" } as RegistryEntry;
     expect(resultText(reg, null, Date.parse("2026-12-10"), 3)).toBe("open: Forward test: 3 of 5 trades so far (needs 5), since 2026-12-04");
+    const early = { ...e, registered_at: "2026-12-03T22:52:00.000Z" } as RegistryEntry; // registered before the window opens
+    expect(resultText(early, null, Date.parse("2026-12-10"), 0)).toContain("since 2026-12-04");
   });
 });

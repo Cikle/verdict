@@ -1,11 +1,11 @@
-import { DEMO, MAX_DAY_HBAR, MAX_TRADE_HBAR, RESERVE_HBAR, fetchLog, guard, guardSteps, liveSignal, readDecide, type DecideResponse, type Decision, type Facts, type Logged, type Signal } from "./agent";
+import { DEMO, MAX_DAY_HBAR, MAX_TRADE_HBAR, RESERVE_HBAR, approvalsOf, fetchLog, fetchTopic, fetchTrades, guard, guardSteps, liveSignal, readDecide, type ApprovalRow, type DecideResponse, type Decision, type Facts, type Logged, type Signal } from "./agent";
 import { BAR_MS, fetchCandles, sliceWindow, type Candle } from "./data";
 import { esc, hashChip, pc, verdictTag } from "./format";
 import { ruleHash } from "./hash";
 import { consensusToIso, marketText, TOPIC_RE } from "./hedera";
 import { AGENT_KEYS, AGENT_NAME } from "./ens";
 import { fillAgentEns } from "./onchain";
-import { forwardProgressText } from "./explain";
+import { forwardProgressText, forwardStart } from "./explain";
 import { registryOnce, type RegistryEntry, type RegistryResult } from "./registry";
 import { forwardResult, forwardTrades } from "./view-verdict";
 import type { Rule } from "./rule";
@@ -20,7 +20,8 @@ const txLink = (tx: string) => `<a href="https://hashscan.io/testnet/transaction
 
 const actionCell = (e: Logged, ctopic: string) => {
   const tx = e.tx ? ` ${txLink(e.tx)}` : e.action === "hold" ? "" : " (not executed)";
-  const call = e.ck && (e.cs !== undefined && ctopic ? `<a href="https://hashscan.io/testnet/topic/${esc(ctopic)}/message/${e.cs}" target="_blank" rel="noopener">${e.ck}</a>` : e.ck);
+  // HashScan has no page per topic message: the call links to the critic's topic, with its message number.
+  const call = e.ck && (e.cs !== undefined && ctopic ? `<a href="https://hashscan.io/testnet/topic/${esc(ctopic)}" target="_blank" rel="noopener">${e.ck}, message ${e.cs}</a>` : e.ck);
   return `<strong>${esc(actionText(e))}</strong>${tx}${call ? `<br><span class="muted">Critic: ${call}</span>` : ""}`;
 };
 
@@ -54,13 +55,14 @@ export function logSummary(list: Logged[]): string {
   return html;
 }
 
-export function logTable(list: Logged[], topic: string, ctopic = ""): string {
+/** The log table; rows past `shown` start hidden behind a "Show all N" button. `ctopic` is the critic's topic. */
+export function logTable(list: Logged[], topic: string, shown = list.length, ctopic = ""): string {
   if (list.length === 0) return "<p>The agent has not posted a decision yet.</p>";
   const rows = list
     .map(
-      (e) =>
-        `<tr>` +
-        `<td data-label="Time" class="n"><a href="https://hashscan.io/testnet/topic/${esc(topic)}/message/${e.seq}" target="_blank" rel="noopener">${esc(consensusToIso(e.ts).replace("T", " ").slice(0, 16))}</a></td>` +
+      (e, i) =>
+        `<tr${i >= shown ? " hidden" : ""}>` +
+        `<td data-label="Time" class="n"><a href="https://hashscan.io/testnet/transaction/${esc(e.ts)}" target="_blank" rel="noopener">${esc(consensusToIso(e.ts).replace("T", " ").slice(0, 16))}</a></td>` +
         `<td data-label="Rule">${esc(e.name)}${e.demo ? ' <span class="tag">demo</span>' : ""}<br>${hashChip(e.rule)}</td>` +
         `<td data-label="Verdict">${verdictTag(e.verdict)} <span class="muted">${esc(pc(e.pct))}</span>${e.fwd ? `<br><span class="muted">${esc(e.fwd)}</span>` : ""}</td>` +
         `<td data-label="Signal">${esc(e.signal)}${e.at ? `<br><span class="muted">${esc(replayed(e.at))}</span>` : ""}</td>` +
@@ -69,7 +71,57 @@ export function logTable(list: Logged[], topic: string, ctopic = ""): string {
         `</tr>`,
     )
     .join("");
-  return `<table class="list">${HEAD}<tbody>${rows}</tbody></table>`;
+  const more = list.length > shown ? `<button type="button" id="log-all" class="plain">Show all ${list.length}</button>` : "";
+  return `<table class="list">${HEAD}<tbody>${rows}</tbody></table>${more}`;
+}
+
+/** Executed trades only, every one the agent made, with the swap tx and what the guardrails did. */
+export function tradesTable(trades: Logged[], topic: string): string {
+  if (trades.length === 0) return "<p>The agent has not executed a trade yet. Every decision so far was a hold.</p>";
+  const rows = trades
+    .map(
+      (e) =>
+        `<tr>` +
+        `<td data-label="Time" class="n"><a href="https://hashscan.io/testnet/transaction/${esc(e.ts)}" target="_blank" rel="noopener">${esc(consensusToIso(e.ts).replace("T", " ").slice(0, 16))}</a></td>` +
+        `<td data-label="Rule">${esc(e.name)}${e.demo ? ' <span class="tag">demo</span>' : ""}</td>` +
+        `<td data-label="Trade"><strong>${esc(actionText(e))}</strong></td>` +
+        `<td data-label="Guardrail">${esc(e.guard ?? "passed")}</td>` +
+        `<td data-label="Swap">${txLink(e.tx!)}</td>` +
+        `</tr>`,
+    )
+    .join("");
+  return `<table class="list"><thead><tr><th>Time</th><th>Rule</th><th>Trade</th><th>Guardrail</th><th>Swap</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+const ageText = (ms: number) => {
+  const min = Math.max(0, Math.floor(ms / 60000));
+  return min < 1 ? "under a minute" : min < 60 ? `${min} min` : `${Math.floor(min / 60)} h`;
+};
+
+/** Large orders the agent holds for the owner: id, rule, size, age and status. Newest five. */
+export function approvalsBlock(rows: ApprovalRow[], now: number): string {
+  if (rows.length === 0) return "<p>No large orders waiting.</p>";
+  const body = rows
+    .slice(0, 5)
+    .map(
+      (r) =>
+        `<tr>` +
+        `<td data-label="Request" class="n"><code>${esc(r.id)}</code></td>` +
+        `<td data-label="Rule">${esc(r.name)}<br>${hashChip(r.rule)}</td>` +
+        `<td data-label="Size" class="n">${r.size} HBAR</td>` +
+        `<td data-label="Age" class="n">${esc(ageText(now - r.at))}</td>` +
+        `<td data-label="Status"><strong>${esc(r.status)}</strong>${r.status === "pending" ? `<br><span class="muted">Owner runs <code>npm run approve -- ${esc(r.id)}</code></span>` : ""}</td>` +
+        `</tr>`,
+    )
+    .join("");
+  return `<table class="list"><thead><tr><th>Request</th><th>Rule</th><th>Size</th><th>Age</th><th>Status</th></tr></thead><tbody>${body}</tbody></table>`;
+}
+
+/** "Latest decision 12 min ago" from a consensus timestamp. */
+export function freshness(ts: string, now: number): string {
+  const min = Math.max(0, Math.floor((now - Date.parse(consensusToIso(ts))) / 60000));
+  const ago = min < 1 ? "under a minute ago" : min < 60 ? `${min} min ago` : min < 2880 ? `${Math.floor(min / 60)} h ago` : `${Math.floor(min / 1440)} days ago`;
+  return `Latest decision ${ago}.`;
 }
 
 // ---- Live run panel: the agent's steps for one rule, in the browser, on a test account. Nothing is sent on-chain. ----
@@ -80,6 +132,13 @@ interface Target {
   rule: Rule;
   demo: boolean;
   entry?: RegistryEntry; // set for registry rules with a forward test (hedera)
+  known?: { verdict: string; percentile: number; trades: number }; // a rule tested on #/test: reuse that verdict, no second twin run
+}
+
+/** Facts for a rule tested on #/test but not registered: the test's verdict plus the live signal, on the pretend account. */
+export function customFacts(t: Target, signal: Signal) {
+  const k = t.known!;
+  return { name: t.name.slice(0, 80), hash: t.hash, demo: false, ...k, note: `tested on the test page, not registered; backtest ${t.rule.window.start.slice(0, 10)} to ${t.rule.window.end.slice(0, 10)}`, signal, ...TEST_ACCOUNT };
 }
 
 /** The facts for a forward-test rule, exactly as verdictOf() in scripts/agent.ts builds them. */
@@ -87,7 +146,7 @@ export function forwardFacts(r: RegistryResult | null, trades: number, e: { rule
   if (r) return { verdict: r.verdict as string, percentile: r.percentile, trades: r.trades, note: "forward test" };
   const note =
     now <= Date.parse(e.rule.window.end)
-      ? forwardProgressText(trades, e.registered_at ?? "")
+      ? forwardProgressText(trades, forwardStart(e))
       : `Forward window closed ${e.rule.window.end.slice(0, 10)} with ${trades} trades (needs 5)`;
   return { verdict: "NOT ENOUGH TRADES", percentile: 0, trades, note };
 }
@@ -135,22 +194,25 @@ async function readSignal(t: Target, k: Candle[], now: number): Promise<{ signal
 }
 
 const guardItems = (raw: unknown, f: Facts, d: Decision) =>
-  guardSteps(raw, f).map((s) => `<li>${esc(s.label)}: <span class="st${s.ok ? "" : " no"}">${s.ok ? "ok" : d.action === "buy" ? "cut" : "blocked"}</span></li>`);
+  guardSteps(raw, f).map((s) => `<li>${esc(s.label)}: <span class="st${s.ok ? "" : " no"}">${s.ok ? "ok" : (s.no ?? (d.action === "buy" ? "cut" : "blocked"))}</span></li>`);
 const guardList = (raw: unknown, f: Facts, d: Decision) => `<ul>${guardItems(raw, f, d).join("")}</ul>`;
 
 const wait = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
 const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 const secs = (t0: number) => `${((performance.now() - t0) / 1000).toFixed(1)} s`;
 
+const GUARD_NOTE =
+  `Guardrails are hard limits in code that Claude cannot talk its way past: only PASS rules may buy, at most ${MAX_TRADE_HBAR} HBAR per trade and ${MAX_DAY_HBAR} per day, ${RESERVE_HBAR} HBAR always kept.`;
+
 const decisionLine = (d: Decision) =>
-  `<p class="final"><strong>${d.action === "buy" ? `Would buy ${d.size} HBAR` : d.action === "sell" ? "Would sell the whole position" : "Holds"}</strong></p>` +
+  `<p class="final"><strong>${d.action === "buy" ? `Would buy ${d.size} HBAR` : d.action === "sell" ? "Would sell the whole position" : d.approval ? `Holds: ${d.approval.size} HBAR waits for approval` : "Holds"}</strong></p>` +
   (d.guard ? `<p class="muted">Guardrail: ${esc(d.guard)}</p>` : "");
 
 let lastFacts: Facts | null = null;
 let runId = 0;
 let runAbort: AbortController | null = null;
 
-async function runAgent(t: Target, ol: HTMLElement, buttons: HTMLButtonElement[], pick: HTMLSelectElement) {
+async function runAgent(t: Target, ol: HTMLElement, buttons: HTMLButtonElement[], pick?: HTMLSelectElement) {
   const now = Date.now();
   const id = ++runId;
   runAbort?.abort(); // a newer run stops the older one
@@ -161,14 +223,14 @@ async function runAgent(t: Target, ol: HTMLElement, buttons: HTMLButtonElement[]
   document.getElementById("force-out")!.innerHTML = "";
   lastFacts = null;
   for (const b of buttons) b.disabled = true;
-  pick.disabled = true;
-  let s = addStep(ol, "Fetch candles");
+  if (pick) pick.disabled = true;
+  let s = addStep(ol, t.known ? "Candles" : "Fetch candles");
   try {
     let k: Candle[] = [];
     let verdict: string, percentile: number, trades: number, note: string;
     if (t.entry) {
       // Registered rules are judged on their forward test, like verdictOf() in scripts/agent.ts.
-      s.done(`<p>Registered rule: judged on candles since ${esc(t.entry.registered_at!.slice(0, 10))}.</p>`);
+      s.done(`<p>Registered rule: judged on candles since ${esc(forwardStart(t.entry).slice(0, 10))}.</p>`);
       s = addStep(ol, "Forward test");
       await paint();
       const fr = await forwardResult(t.entry, now);
@@ -176,6 +238,12 @@ async function runAgent(t: Target, ol: HTMLElement, buttons: HTMLButtonElement[]
       if (stale()) return;
       ({ verdict, percentile, trades, note } = forwardFacts(fr, ft, t.entry, now));
       s.done(`<p>${verdictTag(verdict)} <span class="muted">${esc(verdict === "NOT ENOUGH TRADES" ? `${trades} trades. ${note}` : `${pc(percentile)} of twins beaten, ${trades} trades. ${note}`)}</span></p>`);
+    } else if (t.known) {
+      ({ verdict, percentile, trades } = t.known);
+      note = customFacts(t, "none").note;
+      s.done(`<p>Not needed: this rule was just tested above.</p>`);
+      s = addStep(ol, "Verdict from your test");
+      s.done(`<p>${verdictTag(verdict)} <span class="muted">${esc(verdict === "NOT ENOUGH TRADES" ? `${trades} trades.` : `${pc(percentile)} of twins beaten, ${trades} trades.`)}</span></p>`);
     } else {
       k = await windowCandles(t.rule, now);
       if (stale()) return;
@@ -255,7 +323,7 @@ async function runAgent(t: Target, ol: HTMLElement, buttons: HTMLButtonElement[]
     );
 
     s = addStep(ol, "Guardrails in code");
-    s.done(`<ul></ul>`);
+    s.done(`<p class="muted">${GUARD_NOTE}</p><ul></ul>`);
     const ul = s.li.querySelector("ul")!;
     // The same list guard() checks, shown one line at a time in its order.
     for (const item of guardItems(r.raw, f, r.decision)) {
@@ -271,7 +339,7 @@ async function runAgent(t: Target, ol: HTMLElement, buttons: HTMLButtonElement[]
   } finally {
     if (stale()) return;
     buttons[0]!.disabled = false;
-    pick.disabled = false;
+    if (pick) pick.disabled = false;
     // The picker was locked during the run, so the facts still match the picked rule.
     buttons[1]!.disabled = !lastFacts;
   }
@@ -289,6 +357,21 @@ function forceBuy(out: HTMLElement) {
     (d.action === "buy" ? `<p>Every guardrail passed: this rule may buy.</p>` : `<p>Blocked by code: ${esc(blocked?.label ?? d.guard ?? "")}. The agent holds.</p>`);
 }
 
+/** Under a #/test result: run the agent on the rule just tested. Same steps, guardrails and Force a buy as #/agent. */
+export function mountCustomRun(box: HTMLElement, name: string, rule: Rule, hash: string, known: NonNullable<Target["known"]>) {
+  box.innerHTML =
+    `<h3>Run the agent on this rule</h3>` +
+    `<p class="sentence">See what the trading agent would decide on the rule you just tested. It is not registered, so nothing is sent.</p>` +
+    `<div class="try"><button id="run-go" type="button" class="primary">Run the agent on this rule</button><button id="run-force" type="button" disabled>Force a buy</button></div>` +
+    `<p class="muted">Pretend account: ${TEST_ACCOUNT.balance_hbar} HBAR, no coins held, nothing spent today. Each run asks Claude once.</p>` +
+    `<ol class="run" id="run-steps" aria-live="polite"></ol><div id="force-out" aria-live="polite"></div>`;
+  const go = box.querySelector<HTMLButtonElement>("#run-go")!;
+  const force = box.querySelector<HTMLButtonElement>("#run-force")!;
+  lastFacts = null;
+  go.addEventListener("click", () => void runAgent({ name, hash, rule, demo: false, known }, box.querySelector("#run-steps")!, [go, force]));
+  force.addEventListener("click", () => forceBuy(box.querySelector("#force-out")!));
+}
+
 async function mountRun(box: HTMLElement) {
   const targets: Target[] = [{ ...DEMO, hash: await ruleHash(DEMO.rule), demo: true }];
   try {
@@ -300,10 +383,10 @@ async function mountRun(box: HTMLElement) {
   box.innerHTML =
     `<label>Rule<select id="run-rule">${targets.map((t, i) => `<option value="${i}">${esc(t.name)}</option>`).join("")}</select></label>` +
     `<div class="try"><button id="run-go" type="button" class="primary">Run the agent</button><button id="run-force" type="button" disabled>Force a buy</button></div>` +
-    `<p class="muted">Test account: no position, ${TEST_ACCOUNT.balance_hbar} HBAR, nothing spent today.</p>` +
+    `<p class="muted">Pretend account: ${TEST_ACCOUNT.balance_hbar} HBAR, no coins held, nothing spent today. ` +
+    `Force a buy, after a run, skips Claude and checks a ${MAX_TRADE_HBAR} HBAR buy against the code limits. Nothing is sent.</p>` +
     `<ol class="run" id="run-steps" aria-live="polite"></ol>` +
-    `<div id="force-out" aria-live="polite"></div>` +
-    `<p class="muted">Dry run: nothing is sent on-chain. The hourly agent makes the same call and trades on Hedera testnet; its decisions are in the log below.</p>`;
+    `<div id="force-out" aria-live="polite"></div>`;
   const go = document.getElementById("run-go") as HTMLButtonElement;
   const force = document.getElementById("run-force") as HTMLButtonElement;
   const pick = document.getElementById("run-rule") as HTMLSelectElement;
@@ -318,44 +401,75 @@ async function mountRun(box: HTMLElement) {
 
 export async function renderAgent(app: HTMLElement) {
   app.innerHTML =
-    `<h1>Agent</h1>` +
-    `<p class="lead">The Verdict agent trades only rules that earned a PASS. Every run it recomputes each rule's verdict, reads its signal on live Binance candles, and asks Claude what to do. ` +
-    `Code then enforces the limits: only PASS rules may buy, at most ${MAX_TRADE_HBAR} HBAR per trade and ${MAX_DAY_HBAR} HBAR per day, ${RESERVE_HBAR} HBAR always kept. ` +
-    `It swaps on SaucerSwap (Hedera testnet) and posts every decision to a Hedera topic. The decision log below is read live from that topic.</p>` +
-    `<section class="live"><h2>Run the agent now</h2><p class="lead">Pick a rule and watch each step the agent takes, from the candles to Claude's answer and the guardrails in code.</p>` +
-    `<div id="run-box"><p class="loading">Loading the rules...</p></div></section>` +
-    `<div id="agent-ens" aria-live="polite"></div>` +
+    `<h1>The trading agent</h1>` +
+    `<p class="lead">An AI agent that trades only rules with a PASS. Every hour Claude says buy, sell or hold, and hard limits in code check the answer before anything is sent.</p>` +
+    `<h2>Trades</h2>` +
+    `<p class="lead">Every swap the agent made on SaucerSwap (Hedera testnet), with its transaction.</p>` +
+    `<div id="trades" aria-live="polite"><p class="loading">Looking for the agent's trades on Hedera...</p></div>` +
     `<h2>Decision log</h2>` +
-    `<div id="log" aria-live="polite"><p class="loading">Reading the decision log from Hedera...</p></div>`;
+    `<p class="lead">Each hourly decision and its reason, on a public Hedera log nobody can edit. Most are holds: a buy needs a PASS and a buy signal at once.</p>` +
+    `<div id="log" aria-live="polite"><p class="loading">Reading the decision log from Hedera...</p></div>` +
+    `<section class="live"><h2>Run the agent now</h2><p class="lead">Pick a rule and watch each step, from price data to Claude's answer and the code checks. It runs on a pretend account, so no trade is sent.</p>` +
+    `<div id="run-box"><p class="loading">Loading the rules...</p></div></section>` +
+    `<h2>Waiting for approval</h2>` +
+    `<p class="lead">Buys above ${MAX_TRADE_HBAR} HBAR are not sent; they wait here for the owner's approval.</p>` +
+    `<div id="approvals" aria-live="polite"><p class="loading">Looking for large orders on Hedera...</p></div>` +
+    `<div id="agent-ens" aria-live="polite"></div>`;
   void mountRun(document.getElementById("run-box")!);
   const box = document.getElementById("log")!;
   const slot = document.getElementById("agent-ens")!;
-  // The identity block loads on its own; the log never waits for ens.json.
-  void (async () => {
-    let agentId = "";
-    try {
-      agentId = ((await (await fetch("./ens.json")).json()) as { agentId?: string }).agentId ?? "";
-    } catch {
-      /* the id row is left out */
-    }
-    if (slot.isConnected) await fillAgentEns(slot, AGENT_NAME, AGENT_KEYS, /^\d+$/.test(agentId) ? agentId : "");
-  })();
+  // The identity block loads on its own, all of it read live from ENS; the log never waits for it.
+  void fillAgentEns(slot, AGENT_NAME, AGENT_KEYS);
+  const tbox = document.getElementById("trades")!;
+  let tradesStarted = false;
   try {
     const cfg = (await (await fetch("./agent.json")).json()) as { topic_id?: string; critic_topic_id?: string };
     const topic = cfg.topic_id ?? "";
     const ctopic = TOPIC_RE.test(cfg.critic_topic_id ?? "") ? cfg.critic_topic_id! : "";
     if (!TOPIC_RE.test(topic)) throw new Error("The agent has no topic yet.");
+    // Trades load on their own: an error here shows in its block and the log still renders.
+    tradesStarted = true;
+    const abox = document.getElementById("approvals")!;
+    void fetchTopic(topic, false, fetch, 100)
+      .then((r) => {
+        if (abox.isConnected) abox.innerHTML = approvalsBlock(approvalsOf(r.log, r.approvals, Date.now()), Date.now());
+      })
+      .catch((e: Error) => {
+        if (abox.isConnected) abox.innerHTML = `<ul class="err"><li>Could not load the large orders. ${esc(e.message)}</li></ul>`;
+      });
+    void (tradesCache[topic] ??= fetchTrades(topic))
+      .then((r) => {
+        if (!tbox.isConnected) return;
+        tbox.innerHTML =
+          tradesTable(r.trades, topic) + `<p class="muted">${r.scanned} log messages scanned${r.capped ? " (stopped at the scan limit, older ones may be missing)" : ""}.</p>`;
+      })
+      .catch((e: Error) => {
+        delete tradesCache[topic];
+        if (tbox.isConnected) tbox.innerHTML = `<ul class="err"><li>Could not load the trades. ${esc(e.message)}</li></ul>`;
+      });
     const list = await fetchLog(topic);
     box.innerHTML =
-      `<p class="sentence">Topic <a href="https://hashscan.io/testnet/topic/${esc(topic)}" target="_blank" rel="noopener">${esc(topic)}</a> on Hedera testnet, latest 25 decisions.</p>` +
+      `<p class="sentence">Topic <a href="https://hashscan.io/testnet/topic/${esc(topic)}" target="_blank" rel="noopener">${esc(topic)}</a> on Hedera testnet, latest 25 decisions.${list[0] ? ` ${esc(freshness(list[0].ts, Date.now()))}` : ""}</p>` +
       (ctopic
-        ? `<p class="sentence">A second agent, the critic, reviews each decision before any swap: it re-reads this log, the balances, the verdict and the signal, and checks the trade against the limits. ` +
-          `It posts concur or veto with a one-line reason to its own topic <a href="https://hashscan.io/testnet/topic/${esc(ctopic)}" target="_blank" rel="noopener">${esc(ctopic)}</a>. A veto turns the trade into a hold. ` +
-          `Its first reviews of trades, both concur: ${CRITIC_PROOF.map(([what, ts]) => `<a href="https://hashscan.io/testnet/transaction/${ts}" target="_blank" rel="noopener">${what}</a>`).join(", ")}.</p>`
+        ? `<p class="sentence">A second agent, the critic, re-checks every decision against its own read of the log, balances, verdict and signal before any swap, and posts concur or veto to topic ` +
+          `<a href="https://hashscan.io/testnet/topic/${esc(ctopic)}" target="_blank" rel="noopener">${esc(ctopic)}</a>. A veto stops the trade. ` +
+          `First reviews of trades, both concur: ${CRITIC_PROOF.map(([what, ts]) => `<a href="https://hashscan.io/testnet/transaction/${ts}" target="_blank" rel="noopener">${what}</a>`).join(", ")}.</p>`
         : "") +
       (list.length ? logSummary(list) : "") +
-      logTable(list, topic, ctopic);
+      logTable(list, topic, 5, ctopic);
+    const all = box.querySelector<HTMLButtonElement>("#log-all");
+    all?.addEventListener("click", () => {
+      const open = all.textContent!.startsWith("Show all");
+      box.querySelectorAll("tbody tr").forEach((tr, i) => tr.toggleAttribute("hidden", !open && i >= 5));
+      all.textContent = open ? "Show the 5 newest" : `Show all ${list.length}`;
+    });
   } catch (e) {
     box.innerHTML = `<ul class="err"><li>${esc((e as Error).message)}</li></ul>`;
+    if (!tradesStarted) {
+      tbox.innerHTML = "";
+      document.getElementById("approvals")!.innerHTML = "";
+    } // a log error must not wipe trades that loaded on their own
   }
 }
+
+const tradesCache: Record<string, ReturnType<typeof fetchTrades>> = {}; // one scan per page load

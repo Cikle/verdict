@@ -38,8 +38,6 @@ for (const [w, tag] of [[1440, "desk"], [390, "phone"]]) {
   await page.goto(url + "#/registry");
   await page.waitForSelector("table.list tbody a");
   console.log(tag, "registry ms:", Date.now() - t0, "rows", await page.locator("table.list tbody tr").count(), "overflow", await over());
-  await page.waitForSelector(".ens-live table, .ens-live .muted", { timeout: 20000 });
-  console.log(tag, "verdict.eth live rows:", await page.locator(".ens-live tr").count(), "overflow", await over());
   await page.screenshot({ path: `shot-${tag}-registry.png`, fullPage: true });
 
   await page.click("table.list tbody tr a");

@@ -54,7 +54,11 @@ h2 {
 
 /* Landing strip */
 .steps { list-style: none; margin: 28px 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-.steps li { padding: 16px 16px 16px 0; font-size: 17px; }
+.steps { counter-reset: step; }
+.steps li { padding: 14px 16px 14px 0; font-size: 15px; line-height: 1.45; counter-increment: step; }
+.steps li::before { content: counter(step) ". "; font-family: var(--mono); color: var(--accent); }
+.sponsors { margin: 8px 0 0; padding-left: 1.1em; max-width: 72ch; }
+.sponsors li { margin: 0 0 6px; }
 .steps li + li { padding-left: 16px; border-left: 1px solid var(--line); }
 .try { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 20px; }
 .try button { margin: 0; }
@@ -136,6 +140,7 @@ select:focus-visible, textarea:focus-visible, input:focus-visible { outline-offs
 .stamp .verdict.long { font-size: clamp(30px, 7.6vw, 92px); }
 .explain { font-size: 17px; line-height: 1.5; margin: 0; max-width: 62ch; color: #c9ccd2; }
 .sentence { margin: 0 0 8px; }
+.share { margin: 16px 0 8px; }
 .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 0 48px; border-top: 1px solid var(--line); }
 .facts table { margin: 0; }
 .robust-box { border-top: 1px solid var(--line); padding-top: 20px; }
@@ -181,7 +186,9 @@ h1 .tag { position: relative; top: -0.4em; }
 ul.famous { list-style: none; margin: 0 0 32px; padding: 0; max-width: 64ch; }
 ul.famous li { padding: 20px 0; border-top: 1px solid var(--line-2); }
 ul.famous h2 { margin-top: 0; border-top: 0; padding-top: 0; }
-.fam-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin: 0 0 8px; }
+.fam-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin: 0 0 8px; font-size: 17px; }
+ul.famous .sentence.muted { font-size: 14px; }
+[hidden] { display: none !important; } /* mobile tables set tr to block */
 
 /* Hash chip */
 .chip { display: inline-flex; align-items: stretch; border: 1px solid var(--line-2); border-radius: 6px; font: 13px var(--mono); vertical-align: middle; overflow: hidden; white-space: nowrap; }
@@ -225,6 +232,9 @@ table.kv td { font-family: var(--mono); font-variant-numeric: tabular-nums; text
 table.kv.gate td { white-space: normal; overflow-wrap: anywhere; }
 table.kv.gate td h2, table.kv.gate td .lead, table.kv.gate td > p, table.kv.gate td > div > p { text-align: left; font-family: var(--text); white-space: normal; max-width: none; }
 table.kv.gate td table.kv th { white-space: nowrap; padding-right: 24px; }
+table.kv th code.key { display: block; margin-top: 2px; font: 11.5px var(--mono); color: var(--faint); white-space: normal; overflow-wrap: anywhere; }
+table.kv td > p.prose { margin: 0; }
+table.kv td ol.plain { margin: 0; padding: 0; list-style-position: inside; }
 table.list { font-size: 14px; }
 table.list.reg th:nth-child(2), table.list.reg td:nth-child(2) { width: 46%; }
 table.list thead th { font-size: 13px; font-weight: 500; color: var(--muted); border-bottom: 1px solid var(--line-2); }
@@ -266,6 +276,9 @@ ol.run summary { cursor: pointer; }
   main { padding-top: 32px; }
   .claim { flex-basis: 100%; order: 3; }
   header .wrap { justify-content: space-between; }
+  /* One line: its own row, scrolls sideways if a font runs wide, never wraps a label. */
+  nav { order: 2; flex-basis: 100%; gap: 16px; overflow-x: auto; scrollbar-width: none; }
+  nav a { white-space: nowrap; }
   .steps { grid-template-columns: 1fr; }
   .steps li, .steps li + li { padding: 12px 0; border-left: 0; }
   .steps li + li { border-top: 1px solid var(--line); }
@@ -286,5 +299,6 @@ ol.run summary { cursor: pointer; }
   table.kv.gate td { padding-top: 2px; }
   table.kv.gate td table.kv th { white-space: normal; padding-right: 0; }
   table.list td, table.list td:last-child { display: block; border: 0; padding: 2px 0; text-align: left; }
+  table.list.board td::before { min-width: 112px; }
   table.list td::before { content: attr(data-label); display: inline-block; min-width: 92px; font-size: 13px; color: var(--faint); }
 }

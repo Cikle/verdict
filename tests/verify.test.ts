@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Logged } from "../src/agent";
 import { agentEnsHtml, ensHtml } from "../src/onchain";
 import { latestSwap } from "../src/view-verify";
+import { agentRecords } from "./helpers";
 
 const e = (seq: number, action: "buy" | "sell" | "hold", tx?: string) => ({ seq, action, tx }) as Logged;
 
@@ -22,10 +23,10 @@ describe("empty ENS heading", () => {
   it("renders no h2 in any state", () => {
     expect(ensHtml("a.eth", null, "")).not.toContain("<h2>");
     expect(ensHtml("a.eth", {}, "")).not.toContain("<h2>");
-    expect(agentEnsHtml("a.eth", null, "1", "")).not.toContain("<h2>");
-    expect(agentEnsHtml("a.eth", { "agent.decision": "buy" }, "1", "")).not.toContain("<h2>");
+    expect(agentEnsHtml("a.eth", null, "")).not.toContain("<h2>");
+    expect(agentEnsHtml("a.eth", agentRecords({ "agent.decision": "buy" }), "")).not.toContain("<h2>");
   });
   it("keeps the default headings", () => {
-    expect(agentEnsHtml("a.eth", { "agent.decision": "buy" }, "1")).toContain("<h2>Agent identity</h2>");
+    expect(agentEnsHtml("a.eth", agentRecords({ "agent.decision": "buy" }))).toContain("<h2>Agent identity</h2>");
   });
 });

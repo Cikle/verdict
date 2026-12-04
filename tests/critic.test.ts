@@ -23,6 +23,13 @@ describe("critic review", () => {
     expect(review(buy()).call).toBe("veto"); // no state read
   });
 
+  it("lets an owner-approved large order through the trade limit and the signal check, not the day limit", () => {
+    const approved: Decision = { action: "buy", size: 8, reason: "", ref: "abcd1234" };
+    expect(review(approved, { ...ok, signal: "none" }).call).toBe("concur");
+    expect(review(approved, { ...ok, spent: 10 }).why).toMatch(/day limit/);
+    expect(review(approved, { ...ok, verdict: "FAIL" }).call).toBe("veto");
+  });
+
   it("checks a sell against the position and the account", () => {
     const sell = (size: number): Decision => ({ action: "sell", size, reason: "" });
     expect(review(sell(10), { ...ok, position: 10, tokens: 10 }).call).toBe("concur");
@@ -47,7 +54,7 @@ describe("critic review", () => {
     const e = { v: 1 as const, rule: H, name: "n", verdict: "PASS", pct: 0.97, signal: "entry" as const, action: "hold" as const, size: 0, reason: "", ck: "veto" as const, cs: 3 };
     expect(decodeLog(encodeLog(e))).toEqual(e);
     expect(decodeLog(JSON.stringify({ ...e, ck: "maybe" }))).toBeNull();
-    const html = logTable([{ ...e, seq: 1, ts: "1700000000.0" } as Logged], "0.0.1", "0.0.2");
-    expect(html).toContain("Critic: <a href=\"https://hashscan.io/testnet/topic/0.0.2/message/3\"");
+    const html = logTable([{ ...e, seq: 1, ts: "1700000000.0" } as Logged], "0.0.1", 1, "0.0.2");
+    expect(html).toContain('Critic: <a href="https://hashscan.io/testnet/topic/0.0.2" target="_blank" rel="noopener">veto, message 3</a>');
   });
 });

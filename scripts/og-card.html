@@ -1,0 +1,52 @@
+<!doctype html>
+<!-- Share card template (1200x630). Rendered once per verdict by scripts/og-cards.mjs into public/og-*.png. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500&family=Geist+Mono:wght@400&family=Fraunces:opsz,wght@9..144,400&display=block" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    width: 1200px; height: 630px; overflow: hidden;
+    background: #0b0c0e; color: #e9eaec;
+    font-family: "Geist", system-ui, sans-serif;
+    display: grid; grid-template-rows: auto 1fr auto; grid-template-columns: minmax(0, 1fr);
+    padding: 56px 72px 52px;
+    -webkit-font-smoothing: antialiased;
+  }
+  .brand { font: 400 46px/1 "Fraunces", Georgia, serif; letter-spacing: -0.01em; }
+  .word {
+    align-self: center;
+    font: 400 230px/0.95 "Fraunces", Georgia, serif; letter-spacing: -0.015em;
+    margin: 0;
+    color: transparent;
+    background: url(../src/chrome-luck.svg) 0 0 / 100% 100% no-repeat;
+    -webkit-background-clip: text; background-clip: text;
+  }
+  .pass .word { background-image: url(../src/chrome-pass.svg); }
+  .fail .word { background-image: url(../src/chrome-fail.svg); }
+  .none .word { background-image: url(../src/chrome-none.svg); }
+  .luck .word, .none .word { font-size: 108px; line-height: 1; }
+  .base .word { background: none; color: #e9eaec; font-size: 150px; }
+  .foot {
+    display: flex; justify-content: space-between; align-items: baseline;
+    border-top: 1px solid #ffffff26; padding-top: 22px;
+    font-size: 28px; color: #9095a0;
+  }
+  .foot span:last-child { font: 400 22px "Geist Mono", monospace; color: #80858f; }
+</style>
+</head>
+<body>
+  <div class="brand">Verdict</div>
+  <p class="word" id="word"></p>
+  <div class="foot"><span id="ask">Is this trading rule skill, or luck?</span><span>1,000 random twins</span></div>
+  <script>
+    const v = new URLSearchParams(location.search).get("v") ?? "base";
+    const words = { pass: "PASS", fail: "FAIL", luck: "INDISTINGUISHABLE FROM LUCK", none: "NOT ENOUGH TRADES", base: "Skill, or luck?" };
+    document.body.className = v;
+    document.getElementById("word").textContent = words[v];
+    if (v === "base") document.getElementById("ask").textContent = "Test a trading rule against random twins";
+  </script>
+</body>
+</html>

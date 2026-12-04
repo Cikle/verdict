@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MAX_IDEA_CHARS, checkRequest, toResponse, userMessage } from "../src/idea";
+import { EXAMPLE_ANSWER, EXAMPLE_FIRST, EXAMPLE_IDEA, EXAMPLE_SECOND } from "../src/idea-example";
 
 const rule = {
   v: 1,
@@ -11,6 +12,19 @@ const rule = {
   exit: [{ type: "rsi", n: 14, op: ">", value: 60 }],
   max_hold_bars: 30,
 };
+
+describe("saved example", () => {
+  it("passes the same checks as a live answer", () => {
+    for (const saved of [EXAMPLE_FIRST, EXAMPLE_SECOND]) {
+      const r = toResponse(saved);
+      expect(r.ok).toBe(true);
+      if (r.ok) expect(r.questions).toEqual(saved.questions);
+    }
+  });
+  it("replays as a valid request", () => {
+    expect(checkRequest({ idea: EXAMPLE_IDEA, answers: [EXAMPLE_ANSWER] }).ok).toBe(true);
+  });
+});
 
 describe("checkRequest", () => {
   it("accepts an idea with answers", () => {
