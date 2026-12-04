@@ -160,7 +160,8 @@ async function askHelper(withAnswers: boolean) {
   const btn = $<HTMLButtonElement>("draft");
   const redraft = document.getElementById("redraft") as HTMLButtonElement | null;
   // Locked while waiting, so the idea cannot change under an answer that is on its way.
-  btn.disabled = ideaBox.readOnly = true;
+  const ex = $<HTMLButtonElement>("see-example");
+  btn.disabled = ex.disabled = ideaBox.readOnly = true;
   if (redraft) redraft.disabled = true;
   msg.innerHTML = `<p class="loading">Drafting a rule...</p>`;
   try {
@@ -191,7 +192,7 @@ async function askHelper(withAnswers: boolean) {
   } catch {
     msg.innerHTML = errorList(["The helper could not be reached. Build the rule by hand below."]);
   } finally {
-    btn.disabled = ideaBox.readOnly = false;
+    btn.disabled = ex.disabled = ideaBox.readOnly = false;
     if (redraft?.isConnected) redraft.disabled = false;
   }
 }
