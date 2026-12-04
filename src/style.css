@@ -136,6 +136,7 @@ select:focus-visible, textarea:focus-visible, input:focus-visible { outline-offs
 .stamp .verdict.long { font-size: clamp(30px, 7.6vw, 92px); }
 .explain { font-size: 17px; line-height: 1.5; margin: 0; max-width: 62ch; color: #c9ccd2; }
 .sentence { margin: 0 0 8px; }
+.share { margin: 16px 0 8px; }
 .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 0 48px; border-top: 1px solid var(--line); }
 .facts table { margin: 0; }
 .robust-box { border-top: 1px solid var(--line); padding-top: 20px; }

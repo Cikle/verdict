@@ -83,14 +83,15 @@ export async function renderRegistry(app: HTMLElement) {
   const ens = app.querySelector<HTMLElement>(".ens-live");
   if (ens) void fillEns(ens, ens.dataset.ens!, RULE_KEYS, "ENS name");
   const box = document.getElementById("reg")!;
+  const board = document.getElementById("board")!; // looked up before any await: the user may leave the page
   try {
     const list = await registryOnce();
     box.innerHTML = registryTable(list);
-    await fillBoard(document.getElementById("board")!, list).catch((e) => {
-      document.getElementById("board")!.innerHTML = `<h2>Live forward tests</h2>${errorList([(e as Error).message])}`;
+    await fillBoard(board, list).catch((e) => {
+      board.innerHTML = `<h2>Live forward tests</h2>${errorList([(e as Error).message])}`;
     });
   } catch (e) {
     box.innerHTML = `<ul class="err"><li>${esc((e as Error).message)}</li></ul>`;
-    document.getElementById("board")!.innerHTML = ""; // registry error above already explains it
+    board.innerHTML = ""; // registry error above already explains it
   }
 }
