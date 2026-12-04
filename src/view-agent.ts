@@ -220,7 +220,7 @@ async function runAgent(t: Target, ol: HTMLElement, buttons: HTMLButtonElement[]
     let verdict: string, percentile: number, trades: number, note: string;
     if (t.entry) {
       // Registered rules are judged on their forward test, like verdictOf() in scripts/agent.ts.
-      s.done(`<p>Registered rule: judged on candles since ${esc(t.entry.registered_at!.slice(0, 10))}.</p>`);
+      s.done(`<p>Registered rule: judged on candles since ${esc(forwardStart(t.entry).slice(0, 10))}.</p>`);
       s = addStep(ol, "Forward test");
       await paint();
       const fr = await forwardResult(t.entry, now);
@@ -388,14 +388,14 @@ export async function renderAgent(app: HTMLElement) {
     `Then plain code checks the answer against hard limits before anything is sent. ` +
     `This page proves it: you can run it yourself, and its name, trades and every decision are read live from ENS and Hedera.</p>` +
     `<section class="live"><h2>Run the agent now</h2><p class="lead">Pick a rule and watch every step: price data, the luck test, Claude's answer, the code checks. ` +
-    `It runs on a pretend account, so nothing is sent.</p>` +
+    `It runs on a pretend account, so no trade is sent.</p>` +
     `<div id="run-box"><p class="loading">Loading the rules...</p></div></section>` +
     `<div id="agent-ens" aria-live="polite"></div>` +
     `<h2>Waiting for approval</h2>` +
     `<p class="lead">A buy above ${MAX_TRADE_HBAR} HBAR is not sent. It waits here until the owner approves it by hand.</p>` +
     `<div id="approvals" aria-live="polite"><p class="loading">Looking for large orders on Hedera...</p></div>` +
     `<h2>Trades</h2>` +
-    `<p class="lead">Every swap the agent really made on SaucerSwap (Hedera testnet), each with a link to its transaction.</p>` +
+    `<p class="lead">Every swap the agent made on SaucerSwap (Hedera testnet), each with a link to its transaction.</p>` +
     `<div id="trades" aria-live="polite"><p class="loading">Looking for the agent's trades on Hedera...</p></div>` +
     `<h2>Decision log</h2>` +
     `<p class="lead">Every hour the agent writes what it decided and why to a Hedera topic (HCS: a public log nobody can edit or delete). ` +
