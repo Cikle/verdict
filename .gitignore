@@ -4,6 +4,8 @@ dist
 .env*
 agent.paths
 shot-*.png
+.wrangler
+tmp-*
 contracts/out
 contracts/cache
 contracts/broadcast

@@ -42,6 +42,8 @@ import type { RegistryEntry, RegistryResult } from "../src/registry";
 import { addressOf, call, rawKey, rpc, SEPOLIA_CHAIN_ID, Sender } from "./evm";
 
 export const SITE = "https://verdict-84k.pages.dev";
+/** MCP server (functions/api/mcp.ts), published as agent-endpoint[mcp] and as an ERC-8004 service. */
+export const MCP_ENDPOINT = `${SITE}/api/mcp`;
 export const ETH_REGISTRY = "0xd4ebcbbdf463c9c45784603db0ddd499bc44a8b4";
 export const VERIFIABLE_FACTORY = "0xda70306c98e97ece36f997a21368e53298572991";
 export const USER_REGISTRY_IMPL = "0x9bd8a88719068d09ecee662f36c0e3856708366a";
@@ -214,6 +216,7 @@ export function registrationUri(agentId?: string): string {
     services: [
       { name: "web", endpoint: SITE },
       { name: "ENS", endpoint: AGENT_NAME, version: "v1" },
+      { name: "MCP", endpoint: MCP_ENDPOINT, version: "2025-11-25" },
     ],
     x402Support: false,
     active: true,
@@ -264,6 +267,7 @@ export async function ensureAgent(owner: Sender, cfg: EnsConfig, agent: string |
     url: SITE,
     "agent-context": AGENT_CONTEXT,
     "agent-endpoint[web]": SITE,
+    "agent-endpoint[mcp]": MCP_ENDPOINT,
     ...(agentId ? { [agentRegistrationKey(SEPOLIA_CHAIN_ID, ERC8004_IDENTITY, agentId)]: "1" } : {}),
   };
   // ENSIP-31: USDC on Sepolia first, then native Sepolia ETH. ERC-7930 addresses concatenated.
