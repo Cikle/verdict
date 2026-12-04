@@ -4,6 +4,10 @@ import { MIN_TRADES, type VerdictLabel } from "./twins";
 export const forwardProgressText = (trades: number, since: string, min = MIN_TRADES) =>
   `Forward test: ${trades} of ${min} trades so far (needs ${min}), since ${since.slice(0, 10)}`;
 
+/** When a rule's forward test really starts: the later of its window start and its registration (see forwardCandles). */
+export const forwardStart = (e: { rule: { window: { start: string } }; registered_at: string | null }) =>
+  new Date(Math.max(Date.parse(e.rule.window.start), Date.parse(e.registered_at ?? e.rule.window.start))).toISOString();
+
 /** Whole percent, rounded down so 94.9% never reads as the 95% bar. */
 export const wholePct = (x: number) => `${Math.floor(x * 100)}%`;
 

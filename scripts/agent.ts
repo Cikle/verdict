@@ -30,7 +30,7 @@ import { loadRegistry, type RegistryEntry } from "../src/registry";
 import { resolveText, ruleName, ruleNameMismatch } from "../src/ens";
 import type { Rule } from "../src/rule";
 import { runVerdict } from "../src/twins";
-import { forwardProgressText } from "../src/explain";
+import { forwardProgressText, forwardStart } from "../src/explain";
 import { forwardResult, forwardTrades } from "../src/view-verdict";
 import { readEnv } from "./env";
 import { updateAgentRecords } from "./ens-write";
@@ -176,7 +176,7 @@ async function verdictOf(t: Target, now: number): Promise<Pick<Facts, "verdict" 
     if (r) return { verdict: r.verdict, percentile: r.percentile, trades: r.trades, note: "forward test" };
     const trades = await forwardTrades(e, now);
     const fwd = now <= Date.parse(t.rule.window.end)
-      ? forwardProgressText(trades, t.registered_at ?? "")
+      ? forwardProgressText(trades, forwardStart(e))
       : `Forward window closed ${t.rule.window.end.slice(0, 10)} with ${trades} trades (needs 5)`;
     return { verdict: "NOT ENOUGH TRADES", percentile: 0, trades, note: fwd, fwd };
   }

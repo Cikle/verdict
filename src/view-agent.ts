@@ -5,7 +5,7 @@ import { ruleHash } from "./hash";
 import { consensusToIso, TOPIC_RE } from "./hedera";
 import { AGENT_KEYS, AGENT_NAME } from "./ens";
 import { fillAgentEns } from "./onchain";
-import { forwardProgressText } from "./explain";
+import { forwardProgressText, forwardStart } from "./explain";
 import { registryOnce, type RegistryEntry, type RegistryResult } from "./registry";
 import { forwardResult, forwardTrades } from "./view-verdict";
 import type { Rule } from "./rule";
@@ -129,7 +129,7 @@ export function forwardFacts(r: RegistryResult | null, trades: number, e: { rule
   if (r) return { verdict: r.verdict as string, percentile: r.percentile, trades: r.trades, note: "forward test" };
   const note =
     now <= Date.parse(e.rule.window.end)
-      ? forwardProgressText(trades, e.registered_at ?? "")
+      ? forwardProgressText(trades, forwardStart(e))
       : `Forward window closed ${e.rule.window.end.slice(0, 10)} with ${trades} trades (needs 5)`;
   return { verdict: "NOT ENOUGH TRADES", percentile: 0, trades, note };
 }
@@ -210,7 +210,7 @@ async function runAgent(t: Target, ol: HTMLElement, buttons: HTMLButtonElement[]
     let verdict: string, percentile: number, trades: number, note: string;
     if (t.entry) {
       // Registered rules are judged on their forward test, like verdictOf() in scripts/agent.ts.
-      s.done(`<p>Registered rule: judged on candles since ${esc(t.entry.registered_at!.slice(0, 10))}.</p>`);
+      s.done(`<p>Registered rule: judged on candles since ${esc(forwardStart(t.entry).slice(0, 10))}.</p>`);
       s = addStep(ol, "Forward test");
       await paint();
       const fr = await forwardResult(t.entry, now);
@@ -353,7 +353,8 @@ export async function renderAgent(app: HTMLElement) {
     `<h1>Agent</h1>` +
     `<p class="lead">The Verdict agent trades only rules that earned a PASS. Every run it recomputes each rule's verdict, reads its signal on live Binance candles, and asks Claude what to do. ` +
     `Code then enforces the limits: only PASS rules may buy, at most ${MAX_TRADE_HBAR} HBAR per trade (a larger buy waits for the owner's approval) and ${MAX_DAY_HBAR} HBAR per day, ${RESERVE_HBAR} HBAR always kept. ` +
-    `It swaps on SaucerSwap (Hedera testnet) and posts every decision to a Hedera topic. The decision log below is read live from that topic.</p>` +
+    `It swaps on SaucerSwap (Hedera testnet) and posts every decision to a Hedera topic. The decision log below is read live from that topic. ` +
+    `Other agents can ask Verdict through MCP at /api/mcp (list_rules, get_verdict, get_agent).</p>` +
     `<section class="live"><h2>Run the agent now</h2><p class="lead">Pick a rule and watch each step the agent takes, from the candles to Claude's answer and the guardrails in code.</p>` +
     `<div id="run-box"><p class="loading">Loading the rules...</p></div></section>` +
     `<div id="agent-ens" aria-live="polite"></div>` +

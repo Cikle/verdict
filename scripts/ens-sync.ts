@@ -21,10 +21,12 @@ import {
   ensureParent,
   publishAgentConsent,
   readConfig,
+  syncDemo,
   syncRules,
   updateAgentRecords,
   type EnsConfig,
 } from "./ens-write";
+import { demoEntry } from "../src/agent";
 import { swapDemo, syncGate } from "./gate-write";
 
 const args = process.argv.slice(2);
@@ -37,7 +39,7 @@ const topicId = (JSON.parse(readFileSync("public/hedera.json", "utf8")) as { top
 async function status() {
   const cfg = readConfig();
   console.log(`config: ${JSON.stringify(cfg)}`);
-  const names = [ENS_PARENT, AGENT_NAME, ...registry.filter((e) => e.hedera).map((e) => ruleName(e.hash))];
+  const names = [ENS_PARENT, AGENT_NAME, ...registry.filter((e) => e.hedera).map((e) => ruleName(e.hash)), ruleName((await demoEntry()).hash)];
   for (const n of names) console.log(n, await resolveTexts(n, n === AGENT_NAME ? AGENT_KEYS : RULE_KEYS));
   if (cfg?.agent) {
     // description and the rule names are negative controls: the agent must NOT hold them, so false is correct there.
@@ -92,7 +94,9 @@ else {
   } else {
     let cfg = await ensureParent(owner, dry);
     await syncRules(owner, cfg, registry, topicId, forwardResult, dry, forwardTrades);
-    await syncGate(owner, dry);
+    const g = await syncGate(owner, dry);
+    const demo = await demoEntry();
+    await syncDemo(owner, cfg, demo.hash, g.strategies.find((s) => s.hash === demo.hash)?.result, dry);
     cfg = await ensureAgent(owner, cfg, agent, dry);
     if (agentKey && agent?.toLowerCase() === addressOf(agentKey).toLowerCase() && !dry) await agentSelf(owner, cfg, agentKey, agent);
   }

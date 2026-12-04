@@ -1,7 +1,8 @@
 // The Verdict agent's decision logic: facts in, a guarded action out, and the HCS log format.
 // No SDK and no network here, so the browser page and the tests can use it.
 import type { Candle } from "./data";
-import { HASH_RE } from "./hash";
+import { HASH_RE, ruleHash } from "./hash";
+import type { RegistryEntry } from "./registry";
 import { MIRROR, TOPIC_RE } from "./hedera";
 import { simulate, stopHit } from "./backtest";
 import { blockSignal, entrySignal } from "./indicators";
@@ -27,7 +28,10 @@ export const DEMO = {
   } as Rule,
 };
 
-export type Signal = "entry" | "exit" | "none";
+/** The demo as a registry-shaped entry (no result, not registered) so the site and MCP can show it by hash or ENS name. */
+export const demoEntry = async (): Promise<RegistryEntry> => ({ name: DEMO.name, hash: await ruleHash(DEMO.rule), registered_at: null, rule: DEMO.rule });
+
+export type Signal ="entry" | "exit" | "none";
 export type Action = "buy" | "sell" | "hold";
 
 /** The rule's signal at the close of the last candle (pass only closed candles). Exit wins over entry. */

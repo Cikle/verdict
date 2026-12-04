@@ -2,6 +2,13 @@ import { describe } from "./describe";
 import { wholePct } from "./explain";
 import { famousOnce, SKIPPED } from "./famous";
 import { esc, verdictTag } from "./format";
+import { MIN_TRADES, type VerdictLabel } from "./twins";
+
+/** Under MIN_TRADES no twins comparison is made, so none is shown. */
+export function famousLine(r: { verdict: string; percentile: number; twins: number; trades: number }): string {
+  const beat = r.trades < MIN_TRADES ? "" : `<span>Beat ${wholePct(r.percentile)} of ${r.twins.toLocaleString("en-US")} twins</span> `;
+  return `<p class="fam-line">${verdictTag(r.verdict as VerdictLabel)} ${beat}<span>${r.trades} trades</span></p>`;
+}
 
 export async function renderFamous(app: HTMLElement) {
   app.innerHTML =
@@ -20,8 +27,7 @@ export async function renderFamous(app: HTMLElement) {
           return (
             `<li><h2>${esc(e.name)}</h2>` +
             `<p class="sentence">${esc(describe(e.rule))}</p>` +
-            `<p class="fam-line">${verdictTag(r.verdict)} <span>Beat ${wholePct(r.percentile)} of ${r.twins.toLocaleString("en-US")} twins</span> ` +
-            `<span>${r.trades} trades</span></p>` +
+            famousLine(r) +
             `<p><a href="#/v/${e.hash}">Open full verdict</a></p></li>`
           );
         })

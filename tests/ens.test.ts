@@ -281,9 +281,11 @@ describe("live read (mocked RPC)", () => {
 
   it("result text while the forward test is open", () => {
     const e = { rule: { window: { start: "2026-12-04T00:00:00Z", end: "2027-01-04T00:00:00Z" } } } as RegistryEntry;
-    expect(resultText(e, null, Date.parse("2026-12-10"))).toBe("open: forward test 2026-12-04 to 2027-01-04");
+    expect(resultText(e, null, Date.parse("2026-12-10"))).toBe("open: Forward test: 0 of 5 trades so far (needs 5), since 2026-12-04");
     expect(resultText(e, null, Date.parse("2027-02-01"))).toMatch(/^NOT ENOUGH TRADES/);
     const reg = { ...e, registered_at: "2026-12-04T10:00:00.000Z" } as RegistryEntry;
     expect(resultText(reg, null, Date.parse("2026-12-10"), 3)).toBe("open: Forward test: 3 of 5 trades so far (needs 5), since 2026-12-04");
+    const early = { ...e, registered_at: "2026-12-03T22:52:00.000Z" } as RegistryEntry; // registered before the window opens
+    expect(resultText(early, null, Date.parse("2026-12-10"), 0)).toContain("since 2026-12-04");
   });
 });

@@ -189,6 +189,7 @@ export function agentEnsHtml(name: string, r: AgentRecords | null | Error, headi
     rec("Description", "description", txt("description", prose)) +
     rec("What it does (ENSIP-26)", "agent-context", txt("agent-context", prose)) +
     rec("Endpoint", "agent-endpoint[web]", txt("agent-endpoint[web]", link)) +
+    rec("MCP endpoint", "agent-endpoint[mcp]", txt("agent-endpoint[mcp]", link)) +
     rec("Website", "url", txt("url", link)) +
     `</tbody></table>`
   );
