@@ -26,7 +26,7 @@ const TYPE_LABEL: Record<BlockType, string> = {
   rsi: "RSI",
   breakout: "Breakout",
   pct_change: "Percent change",
-  ema_cross: "Moving averages cross (EMA)",
+  ema_cross: "EMA crossover",
   macd: "MACD vs its signal line",
   bollinger: "Bollinger band",
   volume_spike: "Volume spike",
