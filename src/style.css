@@ -138,6 +138,9 @@ select:focus-visible, textarea:focus-visible, input:focus-visible { outline-offs
 .sentence { margin: 0 0 8px; }
 .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 0 48px; border-top: 1px solid var(--line); }
 .facts table { margin: 0; }
+.luck { border-top: 1px solid var(--line); padding: 12px 0; }
+.luck p { margin: 0 0 10px; }
+.luck button { margin: 0 0 0 8px; }
 .about { padding-top: 12px; }
 .about p { margin: 0 0 14px; }
 .hash { font: 13px var(--mono); color: var(--muted); overflow-wrap: anywhere; margin: 0 0 16px; }

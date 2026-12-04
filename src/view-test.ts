@@ -11,6 +11,7 @@ import { ruleHash } from "./hash";
 import { histogramSvg } from "./histogram";
 import type { IdeaResponse, QA } from "./idea";
 import type { Block, Rule, Timeframe } from "./rule";
+import { luckHtml, recordTested, resetTested } from "./luck";
 import { runVerdict } from "./twins";
 import { validateRule } from "./validate";
 
@@ -76,6 +77,7 @@ async function run() {
     out.innerHTML =
       `<div class="result">` +
       verdictHtml(r.verdict, explain(r.verdict, r.percentile, r.real.nTrades, r.twins.length)) +
+      luckHtml(r.percentile, recordTested(hash)) +
       histogramSvg(r.twins, r.real.totalReturn) +
       `<div class="facts">` +
       table([
@@ -91,6 +93,10 @@ async function run() {
   } catch (e) {
     out.innerHTML = errorList([(e as Error).message]);
   } finally {
+    $("luck-reset")?.addEventListener("click", () => {
+      resetTested();
+      $("luck-reset").closest(".luck")!.innerHTML = `<p class="muted">Count reset. Run a rule to start again.</p>`;
+    });
     btn.disabled = false;
   }
   show(out);
