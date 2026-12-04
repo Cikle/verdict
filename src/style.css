@@ -245,6 +245,15 @@ ol.run .loading { padding: 0; display: inline; }
 .st { font: 12.5px var(--mono); color: var(--muted); }
 .st.no { color: var(--bad); }
 .final { font-size: 17px; }
+/* The twins step reuses the test page's live build, scaled to the step. */
+ol.run .result { gap: 16px; margin-top: 10px; }
+ol.run .stamp { padding: 20px 20px 18px; margin: 0; }
+ol.run .stamp .verdict, ol.run .tally-n { font-size: clamp(40px, 9vw, 72px); margin-bottom: 10px; }
+ol.run .stamp .verdict.long { font-size: clamp(24px, 5.6vw, 40px); }
+ol.run .explain { font-size: 15px; }
+pre.stream { margin: 6px 0 0; padding: 10px 12px; min-height: 4.7em; border: 1px solid var(--line); border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); }
+ol.run details { margin-top: 6px; }
+ol.run summary { cursor: pointer; }
 #force-out:not(:empty) { margin-top: 16px; }
 .sk { display: inline-block; height: 10px; width: 70%; border-radius: 3px; background: #ffffff0d; vertical-align: middle; }
 

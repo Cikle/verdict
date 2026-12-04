@@ -1,4 +1,4 @@
-import { DEMO, MAX_DAY_HBAR, MAX_TRADE_HBAR, RESERVE_HBAR, fetchLog, guard, guardSteps, liveSignal, type DecideResponse, type Decision, type Facts, type Logged, type Signal } from "./agent";
+import { DEMO, MAX_DAY_HBAR, MAX_TRADE_HBAR, RESERVE_HBAR, fetchLog, guard, guardSteps, liveSignal, readDecide, type DecideResponse, type Decision, type Facts, type Logged, type Signal } from "./agent";
 import { BAR_MS, fetchCandles, sliceWindow, type Candle } from "./data";
 import { esc, hashChip, pc, verdictTag } from "./format";
 import { ruleHash } from "./hash";
@@ -9,7 +9,8 @@ import { forwardProgressText } from "./explain";
 import { registryOnce, type RegistryEntry, type RegistryResult } from "./registry";
 import { forwardResult, forwardTrades } from "./view-verdict";
 import type { Rule } from "./rule";
-import { N_TWINS, runVerdict } from "./twins";
+import { animateVerdict } from "./live";
+import { N_TWINS, type Verdict } from "./twins";
 
 const HEAD = `<thead><tr><th>Time</th><th>Rule</th><th>Verdict</th><th>Signal</th><th>Reason</th><th>Action</th></tr></thead>`;
 
@@ -98,6 +99,7 @@ function addStep(ol: HTMLElement, title: string) {
   li.innerHTML = `${head} <span class="loading">running...</span>`;
   ol.append(li);
   return {
+    li,
     done: (html: string) => (li.innerHTML = `${head}<div>${html}</div>`),
     fail: (msg: string) => (li.innerHTML = `${head}<p class="st no">${esc(msg)}</p>`),
   };
@@ -125,19 +127,29 @@ async function readSignal(t: Target, k: Candle[], now: number): Promise<{ signal
   return { signal: liveSignal(t.rule, recent) };
 }
 
-const guardList = (raw: unknown, f: Facts, d: Decision) =>
-  `<ul>${guardSteps(raw, f)
-    .map((s) => `<li>${esc(s.label)}: <span class="st${s.ok ? "" : " no"}">${s.ok ? "ok" : d.action === "buy" ? "cut" : "blocked"}</span></li>`)
-    .join("")}</ul>`;
+const guardItems = (raw: unknown, f: Facts, d: Decision) =>
+  guardSteps(raw, f).map((s) => `<li>${esc(s.label)}: <span class="st${s.ok ? "" : " no"}">${s.ok ? "ok" : d.action === "buy" ? "cut" : "blocked"}</span></li>`);
+const guardList = (raw: unknown, f: Facts, d: Decision) => `<ul>${guardItems(raw, f, d).join("")}</ul>`;
+
+const wait = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
+const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+const secs = (t0: number) => `${((performance.now() - t0) / 1000).toFixed(1)} s`;
 
 const decisionLine = (d: Decision) =>
   `<p class="final"><strong>${d.action === "buy" ? `Would buy ${d.size} HBAR` : d.action === "sell" ? "Would sell the whole position" : "Holds"}</strong></p>` +
   (d.guard ? `<p class="muted">Guardrail: ${esc(d.guard)}</p>` : "");
 
 let lastFacts: Facts | null = null;
+let runId = 0;
+let runAbort: AbortController | null = null;
 
 async function runAgent(t: Target, ol: HTMLElement, buttons: HTMLButtonElement[], pick: HTMLSelectElement) {
   const now = Date.now();
+  const id = ++runId;
+  runAbort?.abort(); // a newer run stops the older one
+  const ac = (runAbort = new AbortController());
+  // Old when a newer run started or the steps list left the page. An old run writes nothing outside its own list.
+  const stale = () => id !== runId || !ol.isConnected;
   ol.innerHTML = "";
   document.getElementById("force-out")!.innerHTML = "";
   lastFacts = null;
@@ -153,25 +165,32 @@ async function runAgent(t: Target, ol: HTMLElement, buttons: HTMLButtonElement[]
       s = addStep(ol, "Forward test");
       await paint();
       const fr = await forwardResult(t.entry, now);
-      ({ verdict, percentile, trades, note } = forwardFacts(fr, fr ? 0 : await forwardTrades(t.entry, now), t.entry, now));
+      const ft = fr ? 0 : await forwardTrades(t.entry, now);
+      if (stale()) return;
+      ({ verdict, percentile, trades, note } = forwardFacts(fr, ft, t.entry, now));
       s.done(`<p>${verdictTag(verdict)} <span class="muted">${esc(verdict === "NOT ENOUGH TRADES" ? `${trades} trades. ${note}` : `${pc(percentile)} of twins beaten, ${trades} trades. ${note}`)}</span></p>`);
     } else {
       k = await windowCandles(t.rule, now);
+      if (stale()) return;
       s.done(`<p>${k.length} ${esc(t.rule.timeframe)} bars of ${esc(t.rule.asset)} from Binance, ${esc(t.rule.window.start.slice(0, 10))} to ${esc(day(Math.min(Date.parse(t.rule.window.end), now)))}.</p>`);
 
       s = addStep(ol, `Run ${N_TWINS.toLocaleString("en-US")} random twins`);
-      await paint();
-      // Same as verdictOf() in scripts/agent.ts for a backtest: the rule's window, seeded by its hash.
-      const v = k.length >= 2 ? runVerdict(t.rule, k, t.hash) : null;
+      // Same as verdictOf() in scripts/agent.ts for a backtest: the rule's window, seeded by its hash. Built live, like the test page.
+      let v: Verdict | null = null;
+      if (k.length >= 2) {
+        s.done(`<div class="result"></div>`);
+        v = await animateVerdict(s.li.querySelector<HTMLElement>(".result")!, t.rule, k, t.hash, (r) => `<p class="muted">${r.real.nTrades} trades in the window. PASS also needs 5 trades.</p>`, ac.signal);
+        if (stale()) return;
+      } else s.done(`<p>${verdictTag("NOT ENOUGH TRADES")} <span class="muted">No candles in the window yet.</span></p>`);
       verdict = v?.verdict ?? "NOT ENOUGH TRADES";
       percentile = v?.percentile ?? 0;
       trades = v?.real.nTrades ?? 0;
-      s.done(`<p>${verdictTag(verdict)} <span class="muted">beat ${esc(pc(percentile))} of twins, ${trades} trades. PASS needs 95% and 5 trades.</span></p>`);
       note = `backtest ${t.rule.window.start.slice(0, 10)} to ${t.rule.window.end.slice(0, 10)}${t.demo ? ", demo rule" : ""}`;
     }
 
     s = addStep(ol, "Read the signal");
     const sig = await readSignal(t, k, now);
+    if (stale()) return;
     s.done(`<p>${esc(sig.signal)}${sig.at ? ` <span class="muted">${esc(replayed(sig.at))}</span>` : ""}</p>`);
 
     const f: Facts = {
@@ -189,25 +208,51 @@ async function runAgent(t: Target, ol: HTMLElement, buttons: HTMLButtonElement[]
     buttons[1]!.disabled = false; // Force a buy needs only the facts
 
     s = addStep(ol, "Ask Claude");
+    s.done(`<p class="muted">Claude's answer, as it arrives <span class="st clock">0.0 s</span></p><pre class="stream"></pre>`);
+    const pre = s.li.querySelector("pre")!;
+    const clock = s.li.querySelector<HTMLElement>(".clock")!;
+    s.li.setAttribute("aria-busy", "true"); // screen readers hear the finished answer, not every token
+    const t0 = performance.now();
+    const tick = setInterval(() => {
+      if (stale()) ac.abort();
+      clock.textContent = secs(t0);
+    }, 100);
     let r: DecideResponse;
     try {
-      const res = await fetch("/api/decide", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(f) });
-      r = (await res.json()) as DecideResponse;
+      const res = await fetch("/api/decide", { method: "POST", signal: ac.signal, headers: { "content-type": "application/json" }, body: JSON.stringify(f) });
+      r = await readDecide(res, (text) => pre.append(text));
     } catch {
       r = { ok: false, error: "The agent could not be reached. Try again in a minute." };
+    } finally {
+      clearInterval(tick);
+      s.li.removeAttribute("aria-busy");
     }
+    if (stale()) return;
     if (!r.ok) throw new Error(r.error);
+    const took = secs(t0);
     const checks = r.decision.checks ?? [];
-    s.done((checks.length ? `<ul>${checks.map((c) => `<li>${esc(c)}</li>`).join("")}</ul>` : "") + `<p>${esc(r.decision.reason || "No reason given.")}</p>`);
+    s.done(
+      (checks.length ? `<ul>${checks.map((c) => `<li>${esc(c)}</li>`).join("")}</ul>` : "") +
+        `<p>${esc(r.decision.reason || "No reason given.")}</p>` +
+        `<details><summary class="st">Claude's raw answer, ${esc(took)}</summary><pre class="stream">${esc(pre.textContent ?? "")}</pre></details>`,
+    );
 
     s = addStep(ol, "Guardrails in code");
-    s.done(guardList(r.raw, f, r.decision));
+    s.done(`<ul></ul>`);
+    const ul = s.li.querySelector("ul")!;
+    // The same list guard() checks, shown one line at a time in its order.
+    for (const item of guardItems(r.raw, f, r.decision)) {
+      ul.insertAdjacentHTML("beforeend", item);
+      if (!calm()) await wait(150);
+      if (stale()) return;
+    }
 
     s = addStep(ol, "Decision");
     s.done(decisionLine(r.decision));
   } catch (e) {
-    s.fail((e as Error).message);
+    if (!stale()) s.fail((e as Error).message);
   } finally {
+    if (stale()) return;
     buttons[0]!.disabled = false;
     pick.disabled = false;
     // The picker was locked during the run, so the facts still match the picked rule.

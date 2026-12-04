@@ -131,6 +131,44 @@ export function guardSteps(raw: unknown, f: Facts): { label: string; ok: boolean
 /** POST /api/decide answer: the model's raw JSON and guard()'s result. */
 export type DecideResponse = { ok: true; raw: unknown; decision: Decision } | { ok: false; error: string };
 
+const CUT = "The answer stopped before it was finished. Try again.";
+
+/** Reads /api/decide: a JSON error, or an event stream of `{text}` deltas (passed to onText) ending in one DecideResponse.
+ *  A stream that ends without that final event is one plain error. */
+export async function readDecide(res: Response, onText: (t: string) => void): Promise<DecideResponse> {
+  if (!res.headers.get("content-type")?.includes("text/event-stream") || !res.body) return (await res.json()) as DecideResponse;
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buf = "";
+  for (;;) {
+    let chunk: ReadableStreamReadResult<string>;
+    try {
+      chunk = await reader.read();
+    } catch {
+      return { ok: false, error: CUT };
+    }
+    // At the end, a complete event may still sit in the buffer without its blank line: close it.
+    buf = (buf + (chunk.done ? "\n\n" : chunk.value)).replace(/\r\n/g, "\n");
+    let i: number;
+    while ((i = buf.indexOf("\n\n")) >= 0) {
+      const data = buf.slice(0, i).split("\n").filter((l) => l.startsWith("data:")).map((l) => l.slice(5).replace(/^ /, "")).join("\n");
+      buf = buf.slice(i + 2);
+      if (!data) continue;
+      let ev: { text?: string } | DecideResponse;
+      try {
+        ev = JSON.parse(data) as typeof ev;
+      } catch {
+        return { ok: false, error: CUT };
+      }
+      if ("ok" in ev) {
+        void reader.cancel();
+        return ev;
+      }
+      if (typeof ev.text === "string") onText(ev.text);
+    }
+    if (chunk.done) return { ok: false, error: CUT };
+  }
+}
+
 const VERDICTS = ["PASS", "FAIL", "INDISTINGUISHABLE FROM LUCK", "NOT ENOUGH TRADES"];
 const num = (x: unknown, lo: number, hi: number): x is number => typeof x === "number" && Number.isFinite(x) && x >= lo && x <= hi;
 

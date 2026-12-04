@@ -13,6 +13,7 @@ import {
   guardSteps,
   liveSignal,
   positionOf,
+  readDecide,
   spentSince,
   type Facts,
   type LogEntry,
@@ -89,6 +90,48 @@ describe("guard", () => {
   });
   it("does not call a size that only loses digits to rounding cut", () => {
     expect(guard(buy(1.234), facts())).toEqual({ action: "buy", size: 1.23, reason: "strong" });
+  });
+});
+
+describe("readDecide", () => {
+  const sse = (...parts: string[]) =>
+    new Response(new ReadableStream({ start(c) { for (const p of parts) c.enqueue(new TextEncoder().encode(p)); c.close(); } }), { headers: { "content-type": "text/event-stream" } });
+  const done = { ok: true, raw: { action: "hold" }, decision: { action: "hold", size: 0, reason: "r" } };
+
+  it("passes text deltas through, split across chunks, and returns the final event", async () => {
+    const got: string[] = [];
+    const r = await readDecide(sse('data: {"text":"{\\"ac', 'tion"}\n\ndata: {"text":"x"}\n\n', `data: ${JSON.stringify(done)}\n\n`), (t) => got.push(t));
+    expect(got).toEqual(['{"action', "x"]);
+    expect(r).toEqual(done);
+  });
+
+  it("a stream that ends without the final event is one error", async () => {
+    const r = await readDecide(sse('data: {"text":"{"}\n\n'), () => {});
+    expect(r.ok).toBe(false);
+  });
+
+  it("accepts CRLF line ends, even split across chunks", async () => {
+    const got: string[] = [];
+    const r = await readDecide(sse('data: {"text":"a"}\r', '\n\r\ndata: ', `${JSON.stringify(done)}\r\n\r\n`), (t) => got.push(t));
+    expect(got).toEqual(["a"]);
+    expect(r).toEqual(done);
+  });
+
+  it("accepts data: without the space", async () => {
+    const got: string[] = [];
+    const r = await readDecide(sse('data:{"text":"a"}\n\n', `data:${JSON.stringify(done)}\n\n`), (t) => got.push(t));
+    expect(got).toEqual(["a"]);
+    expect(r).toEqual(done);
+  });
+
+  it("parses a complete final event left in the buffer when the stream ends", async () => {
+    const r = await readDecide(sse(`data: ${JSON.stringify(done)}`), () => {});
+    expect(r).toEqual(done);
+  });
+
+  it("reads JSON errors as before", async () => {
+    const r = await readDecide(new Response(JSON.stringify({ ok: false, error: "busy" }), { status: 429, headers: { "content-type": "application/json" } }), () => {});
+    expect(r).toEqual({ ok: false, error: "busy" });
   });
 });
 

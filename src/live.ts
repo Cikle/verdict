@@ -15,7 +15,7 @@ const wait = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
  *  The bars grow as each twin is computed, the rule's marker drops in, then the verdict word lands.
  *  With reduced motion the final result renders at once. Resolves once the word is shown. */
 export async function animateVerdict(
-  box: HTMLElement, rule: Rule, k: Candle[], hash: string, under: (r: Verdict) => string = () => "",
+  box: HTMLElement, rule: Rule, k: Candle[], hash: string, under: (r: Verdict) => string = () => "", signal?: AbortSignal,
 ): Promise<Verdict> {
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
     const r = runVerdict(rule, k, hash);
@@ -30,6 +30,7 @@ export async function animateVerdict(
       histogramSvg([], 0, N_TWINS);
     const num = box.querySelector<HTMLElement>(".tally-n .num")!;
     const r = await runVerdictLive(rule, k, hash, (done, n, real) => {
+      signal?.throwIfAborted(); // a newer run or a left page stops the build
       num.textContent = n.toLocaleString("en-US");
       box.querySelector(".hist")!.outerHTML = histogramSvg(done, real.totalReturn, N_TWINS);
     }, N_TWINS, framePace(BUILD_MS));
