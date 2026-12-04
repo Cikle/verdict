@@ -170,7 +170,7 @@ async function getAgent(d: McpDeps) {
   return {
     ens_name: AGENT_NAME,
     address: ens.agent ?? null,
-    erc8004: agentId ? { agent_id: agentId, registry: "eip155:11155111:0x8004A818BFB912233c491871b3d84c89A494BD9e", url: erc8004Url(agentId) } : null,
+    erc8004: agentId ? { agent_id: agentId, registry: "eip155:11155111:0x8004A818BFB912233c491871b3d84c89A494BD9e", url: erc8004Url(agentId, "0x8004A818BFB912233c491871b3d84c89A494BD9e") } : null,
     decision_topic: topic,
     latest_decision: latest,
     ens_records: records instanceof Error ? null : records,
