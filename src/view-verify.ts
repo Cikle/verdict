@@ -23,6 +23,7 @@ const CLAIMS: { id: string; claim: string }[] = [
   { id: "post", claim: "The agent posts every decision to Hedera." },
   { id: "swap", claim: "The agent swapped on SaucerSwap." },
   { id: "critic", claim: "A second agent reviews every decision on Hedera." },
+  { id: "x402", claim: "The agent pays for its market data over x402." },
   { id: "agent-ens", claim: "The agent has an ENS name with live records." },
   { id: "rule-ens", claim: "Rules get ENS names." },
   { id: "erc", claim: "The agent has an ERC-8004 identity." },
@@ -122,6 +123,9 @@ export async function renderVerify(app: HTMLElement) {
       if (ruleEns.isConnected) await fillEns(ruleEns, name, RULE_KEYS, "");
     })(),
   );
+
+  // The first purchase (4 Dec 2026, settled by the x402.org facilitator); later ones are in the agent's run log.
+  put("x402", link("https://hashscan.io/testnet/transaction/1796422879.603867327", "0.01 HBAR settlement on HashScan, agent to data account"));
 
   put(
     "gate",

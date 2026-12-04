@@ -156,7 +156,7 @@ The env file is the same as for `register.ts`; the key file holds an Anthropic A
 public/registry.json ──> each rule: verdict again (backtest + 1,000 twins on Binance candles of its window;
                          registered rules: forward test since registration)
 Binance live candles ──> the rule's signal at the last closed bar (entry / exit / none)
-Hedera mirror node   ──> live HBAR/USD exchange rate + SaucerSwap quote (context line for Claude)
+/api/market (x402)   ──> paid 0.01 HBAR: HBAR/USD rate + SaucerSwap quote from the mirror node (context line for Claude)
 decision log on HCS  ──> the rule's position and today's spend
 facts ──> Claude (claude-sonnet-5-5, JSON schema answer) ──> guard() in code ──> buy / sell / hold
 decision ──> critic agent (own read of log, balances, verdict, signal) ──> concur / veto on the critic's HCS topic
@@ -172,7 +172,13 @@ A second agent reviews every decision before any money moves. It does not trust 
 
 ### How it decides
 
-For each rule Claude gets the facts as JSON: verdict, percentile among the twins, trade count, live signal, the rule's current position, account balance and HBAR already spent today, plus one line of live Hedera data read from the mirror node at run time (`market`: the network's HBAR/USD exchange rate and SaucerSwap's router quote for 1 HBAR, e.g. "HBAR/USD 0.0472 ...; 1 HBAR buys 55.59 SAUCE"). That line is context for the reason only; the guardrails do not use it, and a failed read leaves it out. The page's "Run the agent now" shows the same line as its own step. It answers `{action, size, reason}`: buy (size in HBAR), sell (the whole position) or hold, with a reason a reader can check against the facts. The prompt asks it to size a buy by the strength of the evidence.
+For each rule Claude gets the facts as JSON: verdict, percentile among the twins, trade count, live signal, the rule's current position, account balance and HBAR already spent today, plus one line of live Hedera data read from the mirror node at run time (`market`: the network's HBAR/USD exchange rate and SaucerSwap's router quote for 1 HBAR, e.g. "HBAR/USD 0.0472 ...; 1 HBAR buys 55.59 SAUCE"). That line is context for the reason only; the guardrails do not use it, and a failed read leaves it out. The page's "Run the agent now" shows the same line as its own step.
+
+### Paying for its data (x402)
+
+The agent buys that line: `GET /api/market` (`functions/api/market.ts`) answers 402 with x402 v2 terms (exact scheme, `hedera:testnet`, 0.01 HBAR, paid to the data account `0.0.11735733`). The agent's x402 client (`scripts/x402.ts`, `@x402/hedera`) signs an HBAR transfer, the public facilitator at `https://x402.org/facilitator` verifies it, the endpoint reads the data, and only then settles (the facilitator pays the network fee). Client-side spend control: HBAR only, at most 0.02 HBAR per payment. If the purchase fails, the agent reads the mirror node itself and the line says `[free read, x402 purchase failed]`.
+
+Honest scope: the endpoint and the data account are ours (same key as the agent), so this shows the x402 flow on Hedera end to end, not a third-party data market; the data itself is public. First purchase, 4 Dec 2026, through `npx vite-node scripts/x402-pay.ts --once` (endpoint served locally, settlement real): https://hashscan.io/testnet/transaction/1796422879.603867327 (0.01 HBAR from `0.0.11702593` to `0.0.11735733`). The hourly agent buys from the live site's `/api/market`, so its purchases start once that function is deployed. It answers `{action, size, reason}`: buy (size in HBAR), sell (the whole position) or hold, with a reason a reader can check against the facts. The prompt asks it to size a buy by the strength of the evidence.
 
 ### Guardrails (in code, not in the prompt)
 
@@ -239,7 +245,7 @@ The browser does all the testing. The servers only hold what has to be trusted b
 
 ## Quality
 
-- 113 unit tests (Vitest) on saved candles; forge tests for the hook and the ENS resolver; both run in CI.
+- 226 unit tests (Vitest) on saved candles; forge tests for the hook and the ENS resolver; both run in CI.
 - Lighthouse 12, mobile run, 4 Dec 2026: Performance 92 to 99 and Accessibility 100 on all three pages; Best practices 100 and SEO 100 on the start page.
 - Keyboard and screen reader: every input has a label, the result area is a polite live region, the current page is marked with `aria-current`.
 
@@ -268,6 +274,9 @@ The browser does all the testing. The servers only hold what has to be trusted b
 - `functions/api/idea.ts`: the AI helper, a Cloudflare Pages Function. It sends the idea to Claude with a fixed JSON schema, then runs the answer through the same validator as a hand-written rule, so the model can never produce a rule the app would not accept. `src/idea.ts` holds the prompt, schema and checks.
 - `scripts/register.ts`: Hedera registration.
 - `src/agent.ts`, `src/view-agent.ts`, `scripts/agent.ts`: the Verdict agent (decision logic and limits, the Agent page, the runner). The SDK is used only in scripts.
+- `src/critic.ts`: the critic agent's checks and message format.
+- `functions/api/market.ts`, `src/x402.ts`, `scripts/x402.ts`, `scripts/x402-pay.ts`: the x402 data endpoint, its terms, the agent's paying client, and a one-shot purchase.
+- `scripts/identity.ts`: the Hedera account memo that points to the ERC-8004 id.
 - `src/format.ts`: HTML escaping and number formatting.
 - `src/examples.ts`: example rules.
 - `src/style.css`: styles.
@@ -281,3 +290,5 @@ The rule format and validator, the hash, the backtester, the twin test and verdi
 ## Roadmap
 
 - Uniswap v4 gate on mainnet; today it runs on Sepolia (#8).
+- Human approval for trades above a size (not built: every trade today is capped by code and reviewed by the critic, no person signs off).
+- HCS-14 Universal Agent ID, once the draft has a place for an ERC-8004 id.

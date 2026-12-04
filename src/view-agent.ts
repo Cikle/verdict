@@ -203,7 +203,11 @@ async function runAgent(t: Target, ol: HTMLElement, buttons: HTMLButtonElement[]
     s = addStep(ol, "Read live Hedera data");
     const market = await marketText().catch(() => undefined);
     if (stale()) return;
-    s.done(market ? `<p>${esc(market)}</p>` : `<p class="muted">The mirror node did not answer; the agent decides without this line.</p>`);
+    s.done(
+      market
+        ? `<p>${esc(market)}</p><p class="muted">Read free from the mirror node here. The hourly agent buys this line from /api/market over x402 for 0.01 testnet HBAR per run.</p>`
+        : `<p class="muted">The mirror node did not answer; the agent decides without this line.</p>`,
+    );
 
     const f: Facts = {
       name: t.name.slice(0, 80),

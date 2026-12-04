@@ -19,6 +19,9 @@
     "@anthropic-ai/sdk": "^1.17.0",
     "@hashgraph/sdk": "^2.81.0",
     "@noble/curves": "1.8.1",
-    "@noble/hashes": "1.7.1"
+    "@noble/hashes": "1.7.1",
+    "@x402/core": "^2.33.0",
+    "@x402/fetch": "^2.33.0",
+    "@x402/hedera": "^2.33.0"
   }
 }

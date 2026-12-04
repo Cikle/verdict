@@ -34,6 +34,10 @@ import { forwardResult, forwardTrades } from "../src/view-verdict";
 import { readEnv } from "./env";
 import { updateAgentRecords } from "./ens-write";
 import { ETHERSCAN, rawKey } from "./evm";
+import { SITE } from "./ens-write";
+import { buyMarket, payingFetch } from "./x402";
+
+const MARKET_URL = process.env.MARKET_URL ?? `${SITE}/api/market`;
 
 // SaucerSwap V1 on Hedera testnet. Source: https://docs.saucerswap.finance/developerx/contract-deployments (testnet section).
 // Checked before every swap: the quote must come back from the router through the mirror node, or the agent holds.
@@ -230,8 +234,16 @@ async function run() {
   const log = topic ? await fetchLog(topic, true) : []; // a failed read stops the run: the limits need the log
   let spent = spentSince(log, now - (now % 86_400_000));
   let acct = await account();
-  // Live Hedera data for the model; context only, the limits do not use it. A failed read leaves it out.
-  const market = await marketText().catch((e: Error) => (console.warn(`warning: no market line: ${e.message.slice(0, 120)}`), undefined));
+  // Live Hedera data for the model; context only, the limits do not use it. Bought over x402 (0.01 HBAR); if that fails,
+  // read free from the mirror node and say so in the line; if both fail, leave it out.
+  const market = dry
+    ? await marketText().catch(() => undefined)
+    : await buyMarket(MARKET_URL, payingFetch(me.toString(), env.HEDERA_PRIVATE_KEY!))
+        .then(({ market, tx }) => (console.log(`market line bought over x402, settlement ${tx}`), market))
+        .catch(async (e: Error) => {
+          console.warn(`warning: x402 purchase failed (${e.message.slice(0, 120)}), reading the mirror node directly`);
+          return marketText().then((m) => `${m} [free read, x402 purchase failed]`).catch(() => undefined);
+        });
   let last: Record<string, string> | null = null; // the last logged decision, written to ENS once at the end
 
   for (const t of targets) {
