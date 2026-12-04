@@ -5,7 +5,7 @@ import { daysLeft, rankBoard, type BoardRow } from "./leaderboard";
 import { MIN_TRADES } from "./twins";
 import { forwardRow } from "./view-verdict";
 import { RULE_KEYS } from "./ens";
-import { fillEns, gateHtml } from "./onchain";
+import { fillEns, fillGate, GATE } from "./onchain";
 import { registryOnce, type RegistryEntry } from "./registry";
 
 export const windowText = (e: RegistryEntry) => `${e.rule.window.start.slice(0, 10)} to ${e.rule.window.end.slice(0, 10)}`;
@@ -79,9 +79,10 @@ async function fillBoard(slot: HTMLElement, list: RegistryEntry[]) {
 export async function renderRegistry(app: HTMLElement) {
   app.innerHTML =
     `<h1>Registry</h1><p class="lead">Rules that were frozen with a hash before they were tested. Open one to see everything about it and to check a rule against its hash.</p>` +
-    `<div id="board" aria-live="polite"><h2>Live forward tests</h2><p class="muted">Loading the live candles…</p></div><div id="reg">${skeleton()}</div>${gateHtml()}`;
-  const ens = app.querySelector<HTMLElement>(".ens-live");
-  if (ens) void fillEns(ens, ens.dataset.ens!, RULE_KEYS, "ENS name");
+    `<div id="board" aria-live="polite"><h2>Live forward tests</h2><p class="muted">Loading the live candles…</p></div><div id="reg">${skeleton()}</div>` +
+    `<div class="gate-live" aria-live="polite"></div><div class="ens-live" aria-live="polite"></div>`;
+  void fillGate(app.querySelector<HTMLElement>(".gate-live")!);
+  void fillEns(app.querySelector<HTMLElement>(".ens-live")!, GATE.ens, RULE_KEYS, "ENS name");
   const box = document.getElementById("reg")!;
   const board = document.getElementById("board")!; // looked up before any await: the user may leave the page
   try {
