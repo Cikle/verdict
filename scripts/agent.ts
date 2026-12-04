@@ -173,7 +173,9 @@ async function verdictOf(t: Target, now: number): Promise<Pick<Facts, "verdict" 
     const r = await forwardResult(e, now);
     if (r) return { verdict: r.verdict, percentile: r.percentile, trades: r.trades, note: "forward test" };
     const trades = await forwardTrades(e, now);
-    const fwd = forwardProgressText(trades, t.registered_at ?? "");
+    const fwd = now <= Date.parse(t.rule.window.end)
+      ? forwardProgressText(trades, t.registered_at ?? "")
+      : `Forward window closed ${t.rule.window.end.slice(0, 10)} with ${trades} trades (needs 5)`;
     return { verdict: "NOT ENOUGH TRADES", percentile: 0, trades, note: fwd, fwd };
   }
   const { start, end } = t.rule.window;
