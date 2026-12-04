@@ -45,6 +45,11 @@ for (const [w, tag] of [[1440, "desk"], [390, "phone"]]) {
   await page.waitForTimeout(1500);
   console.log(tag, "verdict page:", await page.textContent("h1"), "overflow", await over());
   await page.screenshot({ path: `shot-${tag}-verdict.png`, fullPage: true });
+
+  await page.goto(url + "#/agent");
+  await page.waitForSelector("#log table, #log .err, #log p:not(.loading)");
+  console.log(tag, "agent rows", await page.locator("#log table.list tbody tr").count(), "overflow", await over());
+  await page.screenshot({ path: `shot-${tag}-agent.png`, fullPage: true });
   await page.close();
 }
 console.log("errors:", errors.length ? errors.join(" | ") : "none");

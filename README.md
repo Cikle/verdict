@@ -69,6 +69,56 @@ Add `--dry-run` to see the hash and message without sending anything. The first 
 
 The same rule is on ENS: `verdict.eth` on Sepolia has text records `verdict.rule` (the hash), `verdict.result`, `verdict.hedera`, `verdict.gate` and `url`, so anyone can look the verdict up by name (`contracts/script/Ens.s.sol`).
 
+## Verdict agent (Hedera testnet)
+
+An AI agent that only trades rules that earned a verdict, and leaves a public record of every decision. Page: `#/agent` on the site, read live from the Hedera mirror node.
+
+### Setup
+
+```
+HEDERA_ENV_FILE=<path to env file> ANTHROPIC_KEY_FILE=<path to key file> npx vite-node scripts/agent.ts --once [--demo] [--dry-run]
+```
+
+The env file is the same as for `register.ts`; the key file holds an Anthropic API key. Neither is ever printed. `--dry-run` decides but sends nothing (no swap, no topic message). Without `--once` the agent runs every hour. `npx vite-node scripts/probe.ts` checks the DEX ids and prints a 1 HBAR quote without sending anything.
+
+### Architecture
+
+```
+public/registry.json ──> each rule: verdict again (backtest + 1,000 twins on Binance candles of its window;
+                         registered rules: forward test since registration)
+Binance live candles ──> the rule's signal at the last closed bar (entry / exit / none)
+decision log on HCS  ──> the rule's position and today's spend
+facts ──> Claude (claude-sonnet-5-5, JSON schema answer) ──> guard() in code ──> buy / sell / hold
+buy / sell ──> SaucerSwap V1 router on Hedera testnet (HBAR <-> SAUCE)
+every decision ──> one message on the agent's HCS topic ──> #/agent page and HashScan
+```
+
+`src/agent.ts` holds the decision logic, limits and log format (no SDK, shared with the page and the tests). `scripts/agent.ts` runs it: Claude call, swap, topic message.
+
+### How it decides
+
+For each rule Claude gets the facts as JSON: verdict, percentile among the twins, trade count, live signal, the rule's current position, account balance and HBAR already spent today. It answers `{action, size, reason}`: buy (size in HBAR), sell (the whole position) or hold, with a reason a reader can check against the facts. The prompt asks it to size a buy by the strength of the evidence.
+
+### Guardrails (in code, not in the prompt)
+
+- Only a PASS rule with an entry signal and no open position may buy.
+- At most 5 HBAR per trade and 15 HBAR per UTC day, counted from the public decision log; 20 HBAR always stay in the account. Larger sizes are cut, and the cut is logged.
+- A sell is allowed only when the rule holds a position, and sells all of it.
+- Anything else (an unknown action, a size that is not a number, a failed model call) becomes hold, with the reason logged as `guard`.
+- Swaps use a router quote with 5% slippage protection; if the router gives no quote, the swap is not sent.
+
+### Audit trail
+
+Each decision is one JSON message on the topic in `public/agent.json` (created on the first real run, with the agent's key as submit key so nobody else can post to it): rule hash, verdict, percentile, signal, action, size, token amount, the model's reason, any guardrail note, the swap transaction id, and `demo: true` for the demo rule. Anyone can read it on HashScan or the mirror node.
+
+### What is real and what is demo
+
+The registry rules today are three examples (FAIL or INDISTINGUISHABLE FROM LUCK) and one forward test that has just started, so the honest answer for all of them is hold. `--demo` adds one more rule so the video can show an executed swap: "ETH 4h above its 30-bar average" (buy when the 4h close is above its 30-bar average, sell when below), PASS on Jan to Jun 2024 at the 95.9th percentile with 43 trades. It was found by running 99 simple rules (moving-average crosses, breakouts, RSI and momentum, listed in `tests/zz-search.test.ts`) over the three saved candle files; it was the only PASS. Its verdict is computed the same way as every other rule, and its signal is read on live candles. The swap is real, on testnet, but buys SAUCE (a testnet token) with HBAR as a stand-in for the rule's asset. Every message from the demo rule says `demo: true`, and the Agent page tags it.
+
+### DEX
+
+SaucerSwap V1 on Hedera testnet: router `0.0.19264`, WHBAR `0.0.15058`, SAUCE `0.0.1183558`. Source: https://docs.saucerswap.finance/developerx/contract-deployments (testnet). The agent quotes through the mirror node (`getAmountsOut`) before every swap.
+
 ## Architecture
 
 ```
@@ -80,6 +130,7 @@ browser (static site, Cloudflare Pages)
 
 Cloudflare Pages Function  /api/idea ──> Claude ──> same validator ──> rule JSON
 Hedera testnet             topic 0.0.11720065: rule hash + test window, timestamped
+                           Verdict agent: SaucerSwap swaps + a decision topic (public/agent.json)
 Sepolia                    VerdictGate (Uniswap v4 hook): only PASS rules may swap
                            verdict.eth: the forward rule's hash, result and Hedera ref
 ```
@@ -97,7 +148,7 @@ The browser does all the testing. The servers only hold what has to be trusted b
 
 ## Quality
 
-- 95 unit tests (Vitest) on saved candles; forge tests for the hook and the ENS resolver; both run in CI.
+- 111 unit tests (Vitest) on saved candles; forge tests for the hook and the ENS resolver; both run in CI.
 - Lighthouse 12, mobile run, 4 Dec 2026: Performance 92 to 99 and Accessibility 100 on all three pages; Best practices 100 and SEO 100 on the start page.
 - Keyboard and screen reader: every input has a label, the result area is a polite live region, the current page is marked with `aria-current`.
 
@@ -122,7 +173,8 @@ The browser does all the testing. The servers only hold what has to be trusted b
 - `src/hedera.ts`: registry message format and the mirror node check (no SDK).
 - `src/onchain.ts`: the gate's Sepolia addresses and demo swap tx, and the "On-chain gate" section of the Registry page.
 - `functions/api/idea.ts`: the AI helper, a Cloudflare Pages Function. It sends the idea to Claude with a fixed JSON schema, then runs the answer through the same validator as a hand-written rule, so the model can never produce a rule the app would not accept. `src/idea.ts` holds the prompt, schema and checks.
-- `scripts/register.ts`: Hedera registration (the SDK is used here only).
+- `scripts/register.ts`: Hedera registration.
+- `src/agent.ts`, `src/view-agent.ts`, `scripts/agent.ts`: the Verdict agent (decision logic and limits, the Agent page, the runner). The SDK is used only in scripts.
 - `src/format.ts`: HTML escaping and number formatting.
 - `src/examples.ts`: example rules.
 - `src/style.css`: styles.

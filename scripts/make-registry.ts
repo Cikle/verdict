@@ -46,4 +46,4 @@ for (const id of ["btc1d", "eth4h", "btc1h"] as const) {
   });
 }
 writeFileSync("public/registry.json", JSON.stringify(entries, null, 2) + "\n");
-console.log(entries.map((e) => `${e.name}: ${e.result.verdict} ${e.hash.slice(0, 8)}`).join("\n"));
+console.log(entries.map((e) => `${e.name}: ${e.result!.verdict} ${e.hash.slice(0, 8)}`).join("\n"));

@@ -1,0 +1,218 @@
+// The Verdict agent: recompute each rule's verdict, read its live signal, ask Claude, apply the guardrails in code,
+// swap on SaucerSwap (Hedera testnet) and post every decision to an HCS topic.
+// Run: HEDERA_ENV_FILE=<path> ANTHROPIC_KEY_FILE=<path> npx vite-node scripts/agent.ts [--once] [--dry-run] [--demo]
+// --dry-run: no swap, no HCS post. --demo: also run the demo rule (labelled demo in every message). Without --once it runs hourly.
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import Anthropic from "@anthropic-ai/sdk";
+import {
+  AccountAllowanceApproveTransaction,
+  AccountId,
+  Client,
+  ContractExecuteTransaction,
+  ContractFunctionParameters,
+  ContractId,
+  Hbar,
+  PrivateKey,
+  TokenAssociateTransaction,
+  TokenId,
+  TopicCreateTransaction,
+  TopicMessageSubmitTransaction,
+  type TransactionId,
+} from "@hashgraph/sdk";
+import { AGENT_PROMPT, DECISION_SCHEMA, DEMO, encodeLog, factsMessage, fetchLog, guard, liveSignal, positionOf, spentSince, type Decision, type Facts, type LogEntry } from "../src/agent";
+import { BAR_MS, fetchCandles, sliceWindow } from "../src/data";
+import { ruleHash } from "../src/hash";
+import { MIRROR } from "../src/hedera";
+import { loadRegistry } from "../src/registry";
+import type { Rule } from "../src/rule";
+import { runVerdict } from "../src/twins";
+import { forwardResult } from "../src/view-verdict";
+import { readEnv } from "./env";
+
+// SaucerSwap V1 on Hedera testnet. Source: https://docs.saucerswap.finance/developerx/contract-deployments (testnet section).
+// Checked before every swap: the quote must come back from the router through the mirror node, or the agent holds.
+const ROUTER = ContractId.fromString("0.0.19264"); // SaucerSwapV1RouterV3
+const WHBAR = TokenId.fromString("0.0.15058");
+const TOKEN = TokenId.fromString("0.0.1183558"); // SAUCE (testnet), the asset the agent buys with HBAR
+const SLIPPAGE = 0.05;
+
+const args = process.argv.slice(2);
+const dry = args.includes("--dry-run");
+const once = args.includes("--once");
+const demo = args.includes("--demo");
+const AGENT_JSON = "public/agent.json";
+
+function fail(msg: string): never {
+  console.error(msg);
+  process.exit(1);
+}
+const envPath = process.env.HEDERA_ENV_FILE ?? fail("HEDERA_ENV_FILE is not set");
+const keyPath = process.env.ANTHROPIC_KEY_FILE ?? fail("ANTHROPIC_KEY_FILE is not set");
+const env = readEnv(envPath);
+for (const k of ["HEDERA_ACCOUNT_ID", "HEDERA_PRIVATE_KEY"]) if (!env[k]) fail(`${k} is missing in the env file`);
+const me = AccountId.fromString(env.HEDERA_ACCOUNT_ID!);
+const key = PrivateKey.fromStringECDSA(env.HEDERA_PRIVATE_KEY!);
+const client = Client.forTestnet().setOperator(me, key);
+const claude = new Anthropic({ apiKey: readFileSync(keyPath, "utf8").trim() });
+
+const sol = (id: { toSolidityAddress(): string }) => "0x" + id.toSolidityAddress();
+const word = (x: bigint | string) => (typeof x === "bigint" ? x.toString(16) : x.replace(/^0x/, "")).padStart(64, "0");
+/** Last uint256 of an ABI-encoded uint256[] return value (getAmountsOut and the swap functions). */
+const lastAmount = (hex: string) => {
+  const h = hex.replace(/^0x/, "");
+  return h.length < 64 ? 0n : BigInt("0x" + h.slice(-64));
+};
+const mirrorTx = (t: TransactionId) => t.toString().replace("@", "-").replace(/\.(\d+)$/, "-$1");
+
+async function mirror<T>(path: string): Promise<T> {
+  const res = await fetch(MIRROR + path);
+  if (!res.ok) throw new Error(`mirror node HTTP ${res.status} for ${path}`);
+  return (await res.json()) as T;
+}
+
+/** Router quote through the mirror node's read-only contract call. */
+async function quote(amountIn: bigint, path: string[]): Promise<bigint> {
+  const data = "0xd06ca61f" + word(amountIn) + word(64n) + word(BigInt(path.length)) + path.map(word).join(""); // getAmountsOut(uint256,address[])
+  const res = await fetch(`${MIRROR}/api/v1/contracts/call`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ data, to: sol(ROUTER), block: "latest" }),
+  });
+  if (!res.ok) throw new Error(`no quote from the router (HTTP ${res.status})`);
+  const out = lastAmount(((await res.json()) as { result?: string }).result ?? "");
+  if (out <= 0n) throw new Error("the router quoted 0: no liquidity");
+  return out;
+}
+
+async function account(): Promise<{ hbar: number; token: number | null }> {
+  const b = await mirror<{ balances: { balance: number }[] }>(`/api/v1/balances?account.id=${me}`);
+  const t = await mirror<{ tokens: { balance: number }[] }>(`/api/v1/accounts/${me}/tokens?token.id=${TOKEN}`);
+  return { hbar: (b.balances[0]?.balance ?? 0) / 1e8, token: t.tokens[0]?.balance ?? null }; // token null = not associated
+}
+
+/** Execute a guarded decision. Returns the tx id and the token amount bought or sold. */
+async function swap(d: Decision, associated: boolean): Promise<{ tx: string; amt: number }> {
+  const deadline = Math.floor(Date.now() / 1000) + 600;
+  if (d.action === "buy") {
+    if (!associated) await (await new TokenAssociateTransaction().setAccountId(me).setTokenIds([TOKEN]).execute(client)).getReceipt(client);
+    const tiny = BigInt(Math.round(d.size * 1e8));
+    const min = (await quote(tiny, [sol(WHBAR), sol(TOKEN)])) * BigInt(Math.round((1 - SLIPPAGE) * 1000)) / 1000n;
+    const p = new ContractFunctionParameters().addUint256(Number(min)).addAddressArray([sol(WHBAR), sol(TOKEN)]).addAddress(sol(me)).addUint256(deadline);
+    const r = await new ContractExecuteTransaction().setContractId(ROUTER).setGas(1_000_000).setPayableAmount(Hbar.fromTinybars(Number(tiny))).setFunction("swapExactETHForTokens", p).execute(client);
+    const rec = await r.getRecord(client);
+    return { tx: mirrorTx(r.transactionId), amt: Number(lastAmount(Buffer.from(rec.contractFunctionResult?.bytes ?? []).toString("hex"))) };
+  }
+  const amt = d.size;
+  const min = (await quote(BigInt(amt), [sol(TOKEN), sol(WHBAR)])) * BigInt(Math.round((1 - SLIPPAGE) * 1000)) / 1000n;
+  await (await new AccountAllowanceApproveTransaction().approveTokenAllowance(TOKEN, me, AccountId.fromString(ROUTER.toString()), amt).execute(client)).getReceipt(client);
+  const p = new ContractFunctionParameters().addUint256(amt).addUint256(Number(min)).addAddressArray([sol(TOKEN), sol(WHBAR)]).addAddress(sol(me)).addUint256(deadline);
+  const r = await new ContractExecuteTransaction().setContractId(ROUTER).setGas(1_000_000).setFunction("swapExactTokensForETH", p).execute(client);
+  await r.getReceipt(client);
+  return { tx: mirrorTx(r.transactionId), amt };
+}
+
+async function decide(f: Facts): Promise<Decision> {
+  try {
+    const msg = await claude.messages.create({
+      model: "claude-sonnet-5-5",
+      max_tokens: 1000,
+      output_config: { effort: "low", format: { type: "json_schema", schema: DECISION_SCHEMA } },
+      system: AGENT_PROMPT,
+      messages: [{ role: "user", content: factsMessage(f) }],
+    });
+    const text = msg.content.find((b) => b.type === "text");
+    return guard(text && text.type === "text" ? JSON.parse(text.text) : null, f);
+  } catch (e) {
+    return { ...guard(null, f), guard: `model call failed (${(e as Error).message.slice(0, 80)})` };
+  }
+}
+
+interface Target {
+  name: string;
+  hash: string;
+  rule: Rule;
+  demo: boolean;
+  registered_at?: string | null;
+  hedera?: unknown;
+}
+
+async function verdictOf(t: Target, now: number): Promise<Pick<Facts, "verdict" | "percentile" | "trades" | "note">> {
+  if (t.hedera) {
+    const r = await forwardResult({ name: t.name, hash: t.hash, rule: t.rule, registered_at: t.registered_at ?? null }, now);
+    return r
+      ? { verdict: r.verdict, percentile: r.percentile, trades: r.trades, note: "forward test" }
+      : { verdict: "NOT ENOUGH TRADES", percentile: 0, trades: 0, note: `forward test running since ${t.registered_at?.slice(0, 10)}` };
+  }
+  const { start, end } = t.rule.window;
+  const k = sliceWindow(await fetchCandles(t.rule.asset, t.rule.timeframe, Date.parse(start), Date.parse(end)), t.rule.window);
+  const v = runVerdict(t.rule, k, t.hash);
+  return { verdict: v.verdict, percentile: v.percentile, trades: v.real.nTrades, note: `backtest ${start.slice(0, 10)} to ${end.slice(0, 10)}${t.demo ? ", demo rule" : ""}` };
+}
+
+async function signalOf(rule: Rule, now: number) {
+  const bar = BAR_MS[rule.timeframe];
+  const k = (await fetchCandles(rule.asset, rule.timeframe, now - 400 * bar, now)).filter((c) => c.t + bar <= now); // closed bars only
+  return liveSignal(rule, k);
+}
+
+async function topicId(): Promise<string | null> {
+  const saved = existsSync(AGENT_JSON) ? (JSON.parse(readFileSync(AGENT_JSON, "utf8")) as { topic_id?: string }).topic_id : undefined;
+  if (saved || dry) return saved ?? null;
+  // The submit key means only the agent can post to the topic.
+  const r = await (await new TopicCreateTransaction().setTopicMemo("verdict agent decisions v1").setSubmitKey(key.publicKey).execute(client)).getReceipt(client);
+  const id = r.topicId!.toString();
+  writeFileSync(AGENT_JSON, JSON.stringify({ network: "testnet", topic_id: id }, null, 2) + "\n");
+  console.log(`topic ${id}`);
+  return id;
+}
+
+async function run() {
+  const now = Date.now();
+  const list = await loadRegistry((async () => new Response(readFileSync("public/registry.json", "utf8"))) as unknown as typeof fetch);
+  const targets: Target[] = list.map((e) => ({ name: e.name, hash: e.hash, rule: e.rule, demo: false, registered_at: e.registered_at, hedera: e.hedera }));
+  if (demo) targets.push({ ...DEMO, hash: await ruleHash(DEMO.rule), demo: true });
+
+  const topic = await topicId();
+  const log = topic ? await fetchLog(topic, true) : []; // a failed read stops the run: the limits need the log
+  let spent = spentSince(log, now - (now % 86_400_000));
+  let acct = await account();
+
+  for (const t of targets) {
+    const f: Facts = {
+      name: t.name,
+      hash: t.hash,
+      demo: t.demo,
+      ...(await verdictOf(t, now)),
+      signal: await signalOf(t.rule, now),
+      position: Math.min(positionOf(log, t.hash), acct.token ?? 0),
+      balance_hbar: acct.hbar,
+      spent_today_hbar: spent,
+    };
+    const d = await decide(f);
+    const entry: LogEntry = { v: 1, rule: t.hash, name: t.name.slice(0, 60), verdict: f.verdict, pct: f.percentile, signal: f.signal, action: d.action, size: d.size, reason: d.reason, ...(d.guard ? { guard: d.guard } : {}), ...(t.demo ? { demo: true } : {}) };
+    if (d.action !== "hold" && !dry) {
+      try {
+        const s = await swap(d, acct.token !== null);
+        Object.assign(entry, s);
+        if (d.action === "buy") spent += d.size;
+        log.push({ ...entry, seq: 0, ts: String(now / 1000) });
+        acct = await account();
+      } catch (e) {
+        entry.guard = `swap failed: ${(e as Error).message.slice(0, 120)}`;
+      }
+    }
+    console.log(`${t.hash.slice(0, 8)} ${f.verdict} signal=${f.signal} -> ${entry.action} ${entry.size}${entry.tx ? ` tx ${entry.tx}` : ""}${entry.guard ? ` [${entry.guard}]` : ""}: ${entry.reason}`);
+    if (!dry && topic) {
+      const r = await (await new TopicMessageSubmitTransaction().setTopicId(topic).setMessage(encodeLog(entry)).execute(client)).getReceipt(client);
+      console.log(`  logged #${r.topicSequenceNumber} https://hashscan.io/testnet/topic/${topic}/message/${r.topicSequenceNumber}`);
+    }
+  }
+}
+
+if (once) await run();
+else
+  for (;;) {
+    await run().catch((e: Error) => console.error(`run failed: ${e.message}`)); // the next hourly run tries again
+    await new Promise((r) => setTimeout(r, 3_600_000));
+  }
+client.close();

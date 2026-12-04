@@ -68,6 +68,13 @@ Only if time is left over at the end: change both 50s to 20, click Run. FAIL, be
 3. Click "See the swap on Etherscan": the PASS-marked wallet's swap went through. Click the "ENS name" link: the records tab of `verdict.eth` shows the rule hash and the result "open: forward test".
 4. Say: "A wallet marked FAIL gets NotPassed and the swap never happens." If asked, show the `cast call` and its revert from contracts/README.md.
 
+## 5b. The Verdict agent (30 s)
+
+1. Open "Agent". Say: "This agent trades only rules that earned a verdict. Each run it recomputes every rule's verdict, reads the rule's signal on live candles, and asks Claude buy, sell or hold."
+2. Point at a Hold row of an example rule: the guardrail line reads "only PASS rules may open a position". Say: "The limits are in code, not in the prompt. A rule that might be luck can't open a trade, whatever the model says."
+3. Point at the row tagged demo with "Buy ... HBAR" and click "swap tx": HashScan shows the SaucerSwap swap on Hedera testnet. Say: "The demo rule is PASS on its own backtest window, so the agent bought, within 5 HBAR per trade and 15 per day. Every decision, with its reason, is a message on a Hedera topic, so the log can't be edited later."
+4. Before recording, run the agent once so the newest rows are fresh: `npx vite-node scripts/agent.ts --once --demo` (env vars as in README).
+
 ## 6. What's next (10 s)
 
 Say: "Next, every rule gets its own ENS name and the gate moves from testnet to mainnet."

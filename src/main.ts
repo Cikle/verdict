@@ -1,5 +1,6 @@
 import "./style.css";
 import { registryOnce } from "./registry";
+import { renderAgent } from "./view-agent";
 import { renderRegistry } from "./view-registry";
 import { renderTest } from "./view-test";
 import { renderVerdict } from "./view-verdict";
@@ -9,10 +10,11 @@ const nav = document.querySelectorAll<HTMLAnchorElement>("nav a");
 
 function route() {
   const path = location.hash.replace(/^#\/?/, "");
-  const page = path.startsWith("v/") ? "v" : path === "registry" ? "registry" : "test";
+  const page = path.startsWith("v/") ? "v" : path === "registry" || path === "agent" ? path : "test";
   nav.forEach((a) => a.toggleAttribute("aria-current", a.dataset.page === page));
   if (page === "v") void renderVerdict(app, path.slice(2));
   else if (page === "registry") void renderRegistry(app);
+  else if (page === "agent") void renderAgent(app);
   else renderTest(app);
   window.scrollTo(0, 0);
 }
