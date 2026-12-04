@@ -40,7 +40,7 @@ const ensApp = (name: string) => `https://sepolia.app.ens.domains/${name}?tab=re
 
 /** An ENS name and its records as read from Sepolia; `records` null while loading, Error if the read failed. */
 export function ensHtml(name: string, records: Record<string, string> | null | Error, heading = "Name"): string {
-  const head = `<h2>${esc(heading)}</h2><p class="lead">${ext(ensApp(name), name)} on ENS (Sepolia). Records resolved live from Sepolia through the ENS UniversalResolver, not copied from this site.</p>`;
+  const head = `${heading ? `<h2>${esc(heading)}</h2>` : ""}<p class="lead">${ext(ensApp(name), name)} on ENS (Sepolia). Records resolved live from Sepolia through the ENS UniversalResolver, not copied from this site.</p>`;
   if (records === null) return head + `<p class="loading">Reading ${esc(name)} from Sepolia...</p>`;
   if (records instanceof Error) return head + `<p class="muted">Couldn't read ENS right now (${esc(records.message)}). Try again in a minute; this says nothing about the records.</p>`;
   const set = Object.entries(records).filter(([, v]) => v);
@@ -56,9 +56,9 @@ export const hcsHtml = (v: string) => {
 };
 
 /** The agent's ENS name as read live: latest decision, HCS message, ERC-8004 id; same states as ensHtml. */
-export function agentEnsHtml(name: string, records: Record<string, string> | null | Error, agentId: string): string {
-  if (!records || records instanceof Error) return ensHtml(name, records, "Agent identity");
-  const head = `<h2>Agent identity</h2><p class="lead">${ext(ensApp(name), name)} on ENS (Sepolia). Records resolved live from Sepolia through the ENS UniversalResolver, not copied from this site.</p>`;
+export function agentEnsHtml(name: string, records: Record<string, string> | null | Error, agentId: string, heading = "Agent identity"): string {
+  if (!records || records instanceof Error) return ensHtml(name, records, heading);
+  const head = `${heading ? `<h2>${esc(heading)}</h2>` : ""}<p class="lead">${ext(ensApp(name), name)} on ENS (Sepolia). Records resolved live from Sepolia through the ENS UniversalResolver, not copied from this site.</p>`;
   return (
     head +
     `<table class="kv gate"><tbody>` +
@@ -71,12 +71,12 @@ export function agentEnsHtml(name: string, records: Record<string, string> | nul
 }
 
 /** Fills `slot` with the agent's live ENS block. */
-export async function fillAgentEns(slot: HTMLElement, name: string, keys: readonly string[], agentId: string, read = resolveTexts) {
-  slot.innerHTML = agentEnsHtml(name, null, agentId);
+export async function fillAgentEns(slot: HTMLElement, name: string, keys: readonly string[], agentId: string, read = resolveTexts, heading = "Agent identity") {
+  slot.innerHTML = agentEnsHtml(name, null, agentId, heading);
   try {
-    slot.innerHTML = agentEnsHtml(name, await read(name, keys), agentId);
+    slot.innerHTML = agentEnsHtml(name, await read(name, keys), agentId, heading);
   } catch (e) {
-    slot.innerHTML = agentEnsHtml(name, e as Error, agentId);
+    slot.innerHTML = agentEnsHtml(name, e as Error, agentId, heading);
   }
 }
 
