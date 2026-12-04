@@ -48,6 +48,37 @@ export function ensHtml(name: string, records: Record<string, string> | null | E
   return head + `<table class="kv gate"><tbody>${set.map(([k, v]) => `<tr><th scope="row"><code>${esc(k)}</code></th><td>${val(v)}</td></tr>`).join("")}</tbody></table>`;
 }
 
+/** agent.hcs is "<topic>#<sequence>"; anything else is shown as plain text. */
+export const hcsHtml = (v: string) => {
+  const m = /^(\d+\.\d+\.\d+)#(\d+)$/.exec(v);
+  return m ? ext(`https://hashscan.io/testnet/topic/${m[1]}/message/${m[2]}`, v) : esc(v);
+};
+
+/** The agent's ENS name as read live: latest decision, HCS message, ERC-8004 id; same states as ensHtml. */
+export function agentEnsHtml(name: string, records: Record<string, string> | null | Error, agentId: string): string {
+  if (!records || records instanceof Error) return ensHtml(name, records, "Agent identity");
+  const head = `<h2>Agent identity</h2><p class="lead">${ext(ensApp(name), name)} on ENS (Sepolia). Records resolved live from Sepolia through the ENS UniversalResolver, not copied from this site.</p>`;
+  return (
+    head +
+    `<table class="kv gate"><tbody>` +
+    row("Latest decision", records["agent.decision"] ? esc(records["agent.decision"]) : "none yet") +
+    row("HCS message", records["agent.hcs"] ? hcsHtml(records["agent.hcs"]) : "none yet") +
+    (agentId ? row("ERC-8004 agent id", ext(`${ETHERSCAN}/nft/0x8004A818BFB912233c491871b3d84c89A494BD9e/${agentId}`, agentId)) : "") +
+    row("ENS name", ext(`${ETHERSCAN}/enslookup-search?search=${name}`, name)) +
+    `</tbody></table>`
+  );
+}
+
+/** Fills `slot` with the agent's live ENS block. */
+export async function fillAgentEns(slot: HTMLElement, name: string, keys: readonly string[], agentId: string, read = resolveTexts) {
+  slot.innerHTML = agentEnsHtml(name, null, agentId);
+  try {
+    slot.innerHTML = agentEnsHtml(name, await read(name, keys), agentId);
+  } catch (e) {
+    slot.innerHTML = agentEnsHtml(name, e as Error, agentId);
+  }
+}
+
 /** Fills `slot` with the name's live records. */
 export async function fillEns(slot: HTMLElement, name: string, keys: readonly string[], heading = "Name", read = resolveTexts) {
   slot.innerHTML = ensHtml(name, null, heading);
