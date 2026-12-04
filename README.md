@@ -69,6 +69,38 @@ Add `--dry-run` to see the hash and message without sending anything. The first 
 
 The same rule is on ENS: `verdict.eth` on Sepolia has text records `verdict.rule` (the hash), `verdict.result`, `verdict.hedera`, `verdict.gate` and `url`, so anyone can look the verdict up by name (`contracts/script/Ens.s.sol`).
 
+## Architecture
+
+```
+browser (static site, Cloudflare Pages)
+  rule builder / JSON box ──> validate ──> canonical JSON ──> SHA-256 hash
+  Binance public klines (or saved candles) ──> backtest ──> 1,000 seeded twins ──> verdict
+  registry page ──> Hedera mirror node (re-hash and compare)
+                └─> Sepolia RPC (gate + ENS text records, read only)
+
+Cloudflare Pages Function  /api/idea ──> Claude ──> same validator ──> rule JSON
+Hedera testnet             topic 0.0.11720065: rule hash + test window, timestamped
+Sepolia                    VerdictGate (Uniswap v4 hook): only PASS rules may swap
+                           verdict.eth: the forward rule's hash, result and Hedera ref
+```
+
+The browser does all the testing. The servers only hold what has to be trusted by someone else: a timestamp (Hedera), a swap rule (the gate) and a public name (ENS).
+
+## Decisions
+
+- **No backend for the test.** Candles come straight from Binance's public API, so a verdict can be re-run by anyone with the rule JSON and nothing else.
+- **Twins, not p-values.** Random trading with the same number of trades and holding lengths is easy to explain and fair to the rule: it isolates timing skill from market drift.
+- **Seed from the hash.** The same rule always gets the same verdict, so a screenshot can be checked.
+- **Hedera for the timestamp.** Consensus Service gives an ordered, cheap, public timestamp without a contract. The mirror node is queried with plain `fetch`; the SDK is only used by the register script.
+- **Gate as a hook, not a list.** The Uniswap v4 hook checks the verdict at swap time, so a FAIL rule cannot trade through that pool at all.
+- **AI output goes through the validator.** The model drafts JSON against a fixed schema, then the app's own validator decides. The model cannot produce a rule the app would not accept, and the user confirms it before it runs.
+
+## Quality
+
+- 95 unit tests (Vitest) on saved candles; forge tests for the hook and the ENS resolver; both run in CI.
+- Lighthouse 12, mobile run, 4 Dec 2026: Performance 92 to 99 and Accessibility 100 on all three pages; Best practices 100 and SEO 100 on the start page.
+- Keyboard and screen reader: every input has a label, the result area is a polite live region, the current page is marked with `aria-current`.
+
 ## Layout
 
 - `src/main.ts`: hash router for the three pages.
@@ -99,7 +131,7 @@ The same rule is on ENS: `verdict.eth` on Sepolia has text records `verdict.rule
 
 ## Built during the event
 
-The rule format and validator, the hash, the backtester, the twin test and verdict, the rule builder page, the histogram, the registry with example entries, and hash verification of pasted rules, and the AI helper that drafts a rule from an idea in words and asks about what is unclear. Tests run on saved candles only.
+The rule format and validator, the hash, the backtester, the twin test and verdict, the rule builder page, the histogram, the registry with example entries, and hash verification of pasted rules, the AI helper that drafts a rule from an idea in words and asks about what is unclear, Hedera pre-registration, the Uniswap v4 gate on Sepolia, and `verdict.eth`. Tests run on saved candles only.
 
 ## Roadmap
 
