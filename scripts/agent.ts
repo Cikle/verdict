@@ -14,6 +14,7 @@ import {
   ContractId,
   Hbar,
   PrivateKey,
+  ReceiptStatusError,
   TokenAssociateTransaction,
   TokenId,
   TopicCreateTransaction,
@@ -114,7 +115,8 @@ async function swap(d: Decision, associated: boolean): Promise<{ tx: string; amt
     try {
       const rec = await r.getRecord(client);
       return { tx, amt: Number(lastAmount(Buffer.from(rec.contractFunctionResult?.bytes ?? []).toString("hex"))) };
-    } catch {
+    } catch (e) {
+      if (e instanceof ReceiptStatusError) throw e; // the buy reverted: it must not be logged as executed
       return { tx, amt: Number(min), note: UNCONFIRMED }; // record unavailable: log the minimum out
     }
   }
