@@ -4,8 +4,7 @@ import { errorList, esc, hashChip, pc, verdictTag } from "./format";
 import { daysLeft, rankBoard, type BoardRow } from "./leaderboard";
 import { MIN_TRADES } from "./twins";
 import { forwardRow } from "./view-verdict";
-import { RULE_KEYS } from "./ens";
-import { fillEns, fillGate, GATE } from "./onchain";
+import { fillGate } from "./onchain";
 import { registryOnce, type RegistryEntry } from "./registry";
 
 export const windowText = (e: RegistryEntry) => `${e.rule.window.start.slice(0, 10)} to ${e.rule.window.end.slice(0, 10)}`;
@@ -39,8 +38,8 @@ const skeleton = () =>
 
 const BOARD_HEAD = `<thead><tr><th>Rule</th><th>Trades</th><th>Return</th><th>Buy and hold</th><th>Days left</th><th>Verdict</th></tr></thead>`;
 const BOARD_HEAD_HTML =
-  `<h2>Live forward tests</h2><p class="lead">These rules are tested only on prices that came after their timestamp, so nobody could have fitted them to the past. ` +
-  `A rule gets its verdict once it has ${MIN_TRADES} trades.</p>`;
+  `<h2>Live forward tests</h2><p class="lead">Tested only on prices after their timestamp, so nobody could fit them to the past. ` +
+  `A rule gets its verdict at ${MIN_TRADES} trades.</p>`;
 
 export function boardHtml(rows: BoardRow[], errors: string[], nowMs: number): string {
   const body = rankBoard(rows)
@@ -79,13 +78,12 @@ async function fillBoard(slot: HTMLElement, list: RegistryEntry[]) {
 
 export async function renderRegistry(app: HTMLElement) {
   app.innerHTML =
-    `<h1>Registry: rules locked in before testing</h1><p class="lead">Each rule here is locked by its hash, a fingerprint that changes if one character changes. ` +
-    `The live rules were also timestamped on Hedera before their test began, so nobody can tweak a rule after seeing its result. Click a hash to see that rule's proof.</p>` +
+    `<h1>Registry: rules locked in before testing</h1><p class="lead">Each rule is locked by its hash; live rules were also timestamped on Hedera before their test began. ` +
+    `Nobody can tweak a rule after seeing its result: click a hash for its proof.</p>` +
     `<div id="board" aria-live="polite">${BOARD_HEAD_HTML}<p class="muted">Loading the live candles…</p></div>` +
-    `<h2>All rules</h2><p class="lead">Rules marked example were tested on past prices only. The others are in the live forward test above.</p><div id="reg">${skeleton()}</div>` +
-    `<div class="gate-live" aria-live="polite"></div><div class="ens-live" aria-live="polite"></div>`;
+    `<h2>All rules</h2><p class="lead">Rules marked example were tested on past prices only.</p><div id="reg">${skeleton()}</div>` +
+    `<div class="gate-live" aria-live="polite"></div>`;
   void fillGate(app.querySelector<HTMLElement>(".gate-live")!);
-  void fillEns(app.querySelector<HTMLElement>(".ens-live")!, GATE.ens, RULE_KEYS, "verdict.eth, the project's ENS name");
   const box = document.getElementById("reg")!;
   const board = document.getElementById("board")!; // looked up before any await: the user may leave the page
   try {

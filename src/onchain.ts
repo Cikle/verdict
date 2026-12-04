@@ -94,9 +94,8 @@ export function gateHtml(g: GateData, live: OnChainVerdict[] | null | Error): st
     .join("");
   return (
     `<h2>Uniswap gate: only PASS rules may swap</h2>` +
-    `<p class="lead">VerdictGate is a Uniswap v4 hook: a small contract the pool asks before every swap. It lets a wallet swap only if that wallet's rule has a PASS; ` +
-    `any other swap is refused. Below: two test wallets, one PASS and one FAIL, and their two swaps on Sepolia (Ethereum's test network). ` +
-    `The last column is read live from the contract.</p>` +
+    `<p class="lead">A Uniswap v4 hook the pool asks before every swap: only a wallet whose rule has a PASS may swap. ` +
+    `Two test wallets and their swaps on Sepolia; the last column is read live from the contract.</p>` +
     `<table class="list gate-wallets">${head}<tbody>${rows}</tbody></table>` +
     `<table class="kv gate"><tbody>` +
     row("Gate contract", ext(`${ETHERSCAN}/address/${g.address}`, g.address)) +
@@ -126,11 +125,9 @@ const ensApp = (name: string) => `https://sepolia.app.ens.domains/${name}?tab=re
 
 /** An ENS name and its records as read from Sepolia; `records` null while loading, Error if the read failed. */
 const ruleLead = (name: string) =>
-  `${ext(ensApp(name), name)} on ENS. Its text records (small public notes on the name) hold the rule's hash, its result and where it was timestamped on Hedera, ` +
-  `so other agents can look the rule up by name. Read live from ENS on Sepolia, Ethereum's test network, not copied from this site.`;
+  `${ext(ensApp(name), name)} holds the rule's hash, result and Hedera timestamp, so other agents can look it up by name. Read live from ENS on Sepolia.`;
 const agentLead = (name: string) =>
-  `The agent's ENS name is ${ext(ensApp(name), name)}. Its text records (small public notes on the name) say what it does, ` +
-  `its wallet, its latest decision and where other agents can reach it, so anyone can look it up and check it. Every row is read live from ENS on Sepolia, Ethereum's test network.`;
+  `${ext(ensApp(name), name)} says what the agent does, its wallet, latest decision and where other agents reach it. Read live from ENS on Sepolia.`;
 
 export function ensHtml(name: string, records: Record<string, string> | null | Error, heading = "Name", lead = ruleLead(name)): string {
   const head = `${heading ? `<h2>${esc(heading)}</h2>` : ""}<p class="lead">${lead}</p>`;

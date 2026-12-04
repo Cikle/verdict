@@ -122,7 +122,7 @@ const isDemo = (e: RegistryEntry) => !e.hedera && !e.result && !e.example;
 function entryHtml(e: RegistryEntry): string {
   const head =
     `<h1>${esc(e.name)}${e.example ? ' <span class="tag">example</span>' : ""}</h1>` +
-    `<p class="lead">One rule and its proof: the result against luck, ${e.hedera ? "when it was timestamped on Hedera, its ENS name, " : ""}and the exact rule text, so anyone can check it was not changed after the test.</p>`;
+    `<p class="lead">One rule, its result against luck, and the proof it was not changed after the test${e.hedera ? " (Hedera timestamp, ENS name)" : ""}.</p>`;
   const verdict = e.hedera
     ? `<p class="loading">Running the forward test on candles since ${esc(e.registered_at!.slice(0, 10))}...</p>`
     : e.result
@@ -209,7 +209,7 @@ export async function renderVerdict(app: HTMLElement, hash: string, from?: strin
   }
   app.innerHTML =
     head.replace("</h1>", "</h1>" + resolved) +
-    `<h2>Check a rule against this hash</h2><p class="lead">Paste a rule's JSON. Verdict hashes it again and says whether it is the rule behind this hash. Spacing and key order do not matter.</p>` +
+    `<h2>Check a rule against this hash</h2><p class="lead">Paste a rule's JSON to check it is the rule behind this hash. Spacing and key order do not matter.</p>` +
     `<textarea id="verify-text" rows="10" spellcheck="false" aria-label="Rule JSON to verify"></textarea>` +
     `<button id="verify" type="button" class="primary">Verify</button>` +
     `<div id="verify-out" aria-live="polite"></div>`;

@@ -257,37 +257,34 @@ function drawInputs() {
 export function renderTest(app: HTMLElement) {
   app.innerHTML = `
     <h1>Is your trading rule better than luck?</h1>
-    <p class="lead">Verdict tests a trading rule against 1,000 random twins: copies that trade just as often, but at random moments.
-    If the rule beats 95% of its twins, it gets a PASS. If not, its wins were probably luck.</p>
+    <p class="lead">Verdict tests your trading rule against 1,000 random twins that trade just as often.
+    Beat 95% of them and it gets a PASS; otherwise its wins were probably luck.</p>
     <ol class="steps">
-      <li>You write a rule, or Claude drafts one from your words.</li>
-      <li>Verdict tests it against luck. To go live, its fingerprint (hash) is timestamped on Hedera, so nobody can change it later.</li>
+      <li>Write a rule, or let Claude draft one from your words.</li>
+      <li>Test it against luck. A live rule's hash is timestamped on Hedera first, so nobody can change it later.</li>
       <li>A PASS rule gets an ENS name, may swap through the Uniswap gate, and the agent trades it.</li>
     </ol>
     <div class="try">
       <button id="try" type="button" class="primary">Try an example</button>
-      <p>Tests a well-known BTC rule (50-day average crossover, 2022 to 2024) in a few seconds.</p>
+      <p>A BTC 50-day average rule, 2022 to 2024, in a few seconds.</p>
     </div>
 
-    <h2>What each sponsor's tech does here</h2>
+    <h2>Where each sponsor's tech is used</h2>
     <ul class="sponsors">
-      <li><strong>Hedera</strong> timestamps each registered rule before its live test starts, keeps the agent's public decision log, and runs the agent's swaps on SaucerSwap.
-        See the <a href="#/registry">registry</a> and the <a href="#/agent">agent's log</a>.</li>
-      <li><strong>Uniswap</strong>: a v4 hook (a small contract the pool calls before each swap) lets only wallets with a PASS rule swap.
-        See the <a href="#/registry">gate and its two test swaps</a>.</li>
-      <li><strong>ENS</strong> gives every rule and the agent a name, like r-2b56d543.verdict.eth, that other agents can look up.
-        The agent's name also lists its MCP endpoint, the address AI tools use to ask Verdict questions.
-        See <a href="#/v/r-2b56d543.verdict.eth">a rule's name</a> and <a href="#/agent">the agent's</a>.</li>
-      <li>Everything above, with a link to the proof on-chain: <a href="#/verify">Verify</a>.</li>
+      <li><strong>Hedera</strong> timestamps live rules and keeps the agent's decision log and SaucerSwap trades:
+        <a href="#/registry">registry</a>, <a href="#/agent">agent's log</a>.</li>
+      <li><strong>Uniswap</strong> v4 hook lets only wallets with a PASS rule swap: <a href="#/registry">gate and its two test swaps</a>.</li>
+      <li><strong>ENS</strong> names each registered rule and the agent, with its MCP endpoint for AI tools:
+        <a href="#/v/r-2b56d543.verdict.eth">a rule's name</a>, <a href="#/agent">the agent's</a>.</li>
+      <li>Proof on-chain for all of it: <a href="#/verify">Verify</a>.</li>
     </ul>
 
     <h2>Test a rule</h2>
-    <p class="lead">Describe your idea in words, or build the rule step by step below. Then press Run verdict.</p>
+    <p class="lead">Describe your idea in words, or build the rule below. Then press Run verdict.</p>
 
     <section class="panel" aria-label="AI helper">
     <h2>Describe it in words</h2>
-    <p class="lead">Write the idea, or paste a video transcript. Claude drafts a rule in the format below and asks about anything unclear.
-    You still check the rule before it runs.</p>
+    <p class="lead">Claude turns your idea, or a video transcript, into a rule below and asks about anything unclear. You check it before it runs.</p>
     <label>Your idea<textarea id="idea" rows="4" maxlength="3000" placeholder="Buy bitcoin after a big dip, sell when it recovers"></textarea></label>
     <div class="try"><button id="draft" type="button">Draft a rule</button><button id="see-example" type="button" class="plain">See an example</button></div>
     <div id="idea-msg" aria-live="polite"></div>
@@ -312,7 +309,7 @@ export function renderTest(app: HTMLElement) {
     <div id="entry-blocks"></div>
 
     <h2>And at least one of these (optional)</h2>
-    <p class="lead">Leave this empty to buy as soon as everything above is true. Add blocks here to also need any one of them.</p>
+    <p class="lead">Add blocks here to also need any one of them. Empty means buy on the blocks above alone.</p>
     <div id="entry-any-blocks"></div>
 
     <h2>Sell when any of these is true</h2>
@@ -320,7 +317,7 @@ export function renderTest(app: HTMLElement) {
     <label>Or sell after this many bars (optional)<input type="number" id="maxhold" min="1" step="1" inputmode="numeric"></label>
 
     <h2>Stops (optional)</h2>
-    <p class="lead">Stops look at closing prices only. When a close is past the level, the sale happens at the next open, which can be worse than the level.</p>
+    <p class="lead">Stops check closing prices only. The sale happens at the next open, which can be worse than the level.</p>
     <div class="row">
       <label>Stop-loss: sell when the close is this % below the buy price<input type="number" id="stoploss" min="0" step="any" inputmode="decimal"></label>
       <label>Take-profit: sell when the close is this % above the buy price<input type="number" id="takeprofit" min="0" step="any" inputmode="decimal"></label>
@@ -328,7 +325,7 @@ export function renderTest(app: HTMLElement) {
     </div>
 
     <h2 id="rule-h">Rule JSON</h2>
-    <p class="lead">The builder writes this. Paste your own rule here instead and the builder follows.</p>
+    <p class="lead">The builder writes this. Paste your own rule and the builder follows.</p>
     <textarea id="rule" rows="16" spellcheck="false" aria-labelledby="rule-h"></textarea>
     <button id="run" type="button" class="primary">Run verdict</button>
     </section>
