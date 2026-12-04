@@ -351,10 +351,12 @@ export async function renderAgent(app: HTMLElement) {
     if (slot.isConnected) await fillAgentEns(slot, AGENT_NAME, AGENT_KEYS, /^\d+$/.test(agentId) ? agentId : "");
   })();
   const tbox = document.getElementById("trades")!;
+  let tradesStarted = false;
   try {
     const topic = ((await (await fetch("./agent.json")).json()) as { topic_id?: string }).topic_id ?? "";
     if (!TOPIC_RE.test(topic)) throw new Error("The agent has no topic yet.");
     // Trades load on their own: an error here shows in its block and the log still renders.
+    tradesStarted = true;
     void (tradesCache[topic] ??= fetchTrades(topic))
       .then((r) => {
         if (!tbox.isConnected) return;
@@ -372,7 +374,7 @@ export async function renderAgent(app: HTMLElement) {
       logTable(list, topic);
   } catch (e) {
     box.innerHTML = `<ul class="err"><li>${esc((e as Error).message)}</li></ul>`;
-    tbox.innerHTML = "";
+    if (!tradesStarted) tbox.innerHTML = ""; // a log error must not wipe trades that loaded on their own
   }
 }
 

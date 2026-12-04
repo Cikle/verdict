@@ -321,7 +321,7 @@ export async function fetchTrades(topic: string, fetchFn: typeof fetch = fetch, 
       const e = decodeLog(new TextDecoder().decode(Uint8Array.from(atob(m.message), (c) => c.charCodeAt(0))));
       if (e) trades.push(...tradesOf([{ ...e, seq: m.sequence_number, ts: m.consensus_timestamp }]));
     }
-    path = page.links?.next ?? null;
+    path = page.messages?.length ? (page.links?.next ?? null) : null; // an empty page ends the scan: no endless loop
   }
   return { trades, scanned, capped: path !== null };
 }
