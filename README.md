@@ -1,8 +1,16 @@
 # Verdict
 
-Verdict tests a trading idea against luck. You write the idea as an exact rule, Verdict freezes it with a hash, runs it over real historical candles, and compares the result with 1,000 random "twins" that trade as often and stay in the market as long. The test itself runs entirely in the browser. The one server part is an optional AI helper that drafts a rule from plain words; its API key stays on the server.
+Verdict tests a trading idea against luck. You write the idea as an exact rule, Verdict freezes it with a hash, runs it over historical candles, and compares the result with 1,000 random "twins" that trade as often and stay in the market as long. The test itself runs entirely in the browser. The server has two optional AI parts: one drafts a rule from plain words (`/api/idea`), the other gives the Agent panel Claude's decision (`/api/decide`). Their API key stays on the server.
 
 Live: https://verdict-84k.pages.dev
+
+## Try it in 30 seconds
+
+1. Open [`#/agent`](https://verdict-84k.pages.dev/#/agent).
+2. Leave the demo rule selected (ETH 4h above its 30-bar average) and press **Run the agent**. It loads candles, builds 1,000 twins on screen, streams Claude's answer, then checks each guardrail in code.
+3. Pick "Example: ETH oversold bounce" (a FAIL rule), press **Run the agent**, then **Force a buy**. The buy skips Claude and the code refuses it.
+
+Other pages: `#/` tests your own rule, `#/famous` tests six well-known rules, `#/registry` lists rules registered on Hedera, `#/verify` checks a pasted rule against its hash.
 
 ![Verdict demo: test a rule, see the histogram and verdict, then the registry, agent and verify pages](docs/demo.gif)
 
@@ -20,11 +28,16 @@ Most backtests look good by luck. Try enough rules on one stretch of price histo
 2. To register a rule, its hash is written to a Hedera Consensus Service topic on testnet. The network's consensus timestamp proves the rule existed before its test window started, and anyone can re-hash the rule and check it through the public mirror node. A registered rule is a forward test: it only counts candles after that timestamp.
 3. The rule is backtested. Signals are read on a bar close and filled at the next bar's open, and fees are charged on both sides.
 4. 1,000 random twins are run on the same candles. Each twin makes the same number of trades with the same holding lengths, placed at random non-overlapping start bars. The random generator is seeded from the hash, so the same rule always gives the same verdict.
-5. The real return is ranked among the twins:
+5. The rule's return is ranked among the twins:
    - PASS: beats at least 95% of twins.
    - FAIL: ends below the median twin.
    - INDISTINGUISHABLE FROM LUCK: anything in between.
    - NOT ENOUGH TRADES: fewer than 5 trades, so no comparison is made.
+
+On the test page the twins are built live and the histogram fills as they finish. Two checks sit beside the verdict:
+
+- Luck counter (`src/luck.ts`): it counts the different rules you have tested in this browser (localStorage) and raises the bar to rule out luck. After n tries the bar is 0.95^(1/n) (Šidák), so 10 tries need about 99.5%, not 95%. With 1,000 twins no bar above 99.9% can be measured, and the page says so.
+- Robustness check (`src/robust.ts`): the same rule on the other markets of BTC, ETH, SOL and BNB for the same period, and on the same market for the period right after the window. It reports "Holds up in k of n checks". A check counts only if it is a PASS; checks with fewer than 5 trades or a download error are left out.
 
 ## Rule format
 
@@ -42,7 +55,13 @@ JSON, versioned, long-only spot. Entry blocks must all be true; any one exit blo
 }
 ```
 
-Blocks: `price_vs_sma`, `rsi`, `breakout`, `pct_change`, and `hold_bars` (exit only). `max_hold_bars` is an optional extra exit. Details are in SPEC.md.
+Blocks: `price_vs_sma`, `rsi`, `breakout`, `pct_change`, `ema_cross`, `macd`, `bollinger`, `volume_spike`, and `hold_bars` (exit only). Optional fields: `entry_any` (entry also needs at least one of these blocks), `max_hold_bars`, and close-based `stop_loss_pct`, `take_profit_pct`, `trailing_stop_pct`. The format version stays `"v": 1`. Details are in SPEC.md.
+
+`#/famous` runs six textbook rules (golden cross, RSI oversold, buy the dip, turtle breakout, MACD cross, Bollinger bounce) through the same test, untuned. "Sell in May" is listed as left out because the language has no calendar blocks.
+
+## Does any famous rule pass?
+
+We checked. `scripts/pass-search.ts` runs 60 well-known rules (moving-average, EMA cross, breakout, MACD, RSI, Bollinger) on BTC, ETH, SOL and BNB. The list was fixed before any result was seen. On 2020-22, 5 rules PASS. On 2023-25, none of the top 3 held up (65th, 34th and 54th percentile). So the site has no PASS example among them. Method and tables: [`docs/pass-search.md`](docs/pass-search.md).
 
 ## Data
 
@@ -140,7 +159,7 @@ or open `https://sepolia.app.ens.domains/agent.verdict.eth?tab=records`, or call
 
 An AI agent that only trades rules that earned a verdict, and leaves a public record of every decision. Page: `#/agent` on the site, read live from the Hedera mirror node.
 
-"Run the agent now" on that page runs the same steps in the browser for one rule (candles, 1,000 twins, signal, Claude via `functions/api/decide.ts`, each guardrail with pass or fail) on a test account, as a dry run with nothing sent on-chain; "Force a buy" pushes a 5 HBAR buy past Claude to show the code refusing a non-PASS rule.
+"Run the agent now" on that page runs the same steps in the browser for one rule: candles, 1,000 twins built on screen, the signal, Claude's answer streamed token by token through `functions/api/decide.ts` (server-sent events, with an elapsed clock), then each guardrail with pass or fail, one line at a time. It uses a test account (no position, 100 HBAR, nothing spent today) and is a dry run: nothing is sent on-chain. "Force a buy" pushes a 5 HBAR buy past Claude to show the code refusing a non-PASS rule. The hourly agent on Hedera testnet (below) makes the same decision, writes it to an HCS topic, swaps on SaucerSwap, and updates the `agent.decision` and `agent.hcs` records on `agent.verdict.eth`.
 
 ### Setup
 
@@ -178,11 +197,11 @@ For each rule Claude gets the facts as JSON: verdict, percentile among the twins
 
 ### Audit trail
 
-Each decision is one JSON message on the topic in `public/agent.json` (created on the first real run, with the agent's key as submit key so nobody else can post to it): rule hash, verdict, percentile, signal, action, size, token amount, the model's reason, any guardrail note, the swap transaction id, `demo: true` for the demo rule and `at` for a replayed signal. Anyone can read it on HashScan or the mirror node.
+Each decision is one JSON message on the topic in `public/agent.json` (created on the first run that sends, with the agent's key as submit key so nobody else can post to it): rule hash, verdict, percentile, signal, action, size, token amount, the model's reason, any guardrail note, the swap transaction id, `demo: true` for the demo rule and `at` for a replayed signal. Anyone can read it on HashScan or the mirror node.
 
-### What is real and what is demo
+### What is live and what is demo
 
-The registry rules today are three examples (FAIL or INDISTINGUISHABLE FROM LUCK) and one forward test that has just started, so the honest answer for all of them is hold. `--demo` adds one more rule so the video can show an executed swap: "ETH 4h above its 30-bar average" (buy when the 4h close is above its 30-bar average, sell when below), PASS on Jan to Jun 2024 at the 95.9th percentile with 43 trades. It was found by running 99 simple rules (moving-average crosses, breakouts, RSI and momentum, listed in `tests/zz-search.test.ts`) over the three saved candle files; it was the only PASS. Its verdict is computed the same way as every other rule. With `--demo` its signal is read on live candles; on 4 December 2026 ETH was below its average, so the live answer was hold too. `--demo-at <time>` reads the demo rule's signal at a past bar of its window instead (2024-02-26 00:00 UTC is an entry, 2024-04-14 00:00 UTC an exit; `tests/agent.test.ts` checks both). That message carries `at` with the bar's time, and the Agent page shows "replayed at ..., not live". The swap is real, on testnet, but buys SAUCE (a testnet token) with HBAR as a stand-in for the rule's asset. Every message from the demo rule says `demo: true`, and the Agent page tags it.
+The registry rules today are three examples (two FAIL, one INDISTINGUISHABLE FROM LUCK) and three forward tests that have just started, so the honest answer for all of them is hold. `--demo` adds one more rule so the agent can show an executed swap: "ETH 4h above its 30-bar average" (buy when the 4h close is above its 30-bar average, sell when below), PASS on Jan to Jun 2024 at the 95.9th percentile with 43 trades. It was found by running 99 simple rules (moving-average crosses, breakouts, RSI and momentum, listed in `tests/zz-search.test.ts`) over the three saved candle files; it was the only PASS. Its verdict is computed the same way as every other rule. With `--demo` its signal is read on live candles; on 4 December 2026 ETH was below its average, so the live answer was hold too. `--demo-at <time>` reads the demo rule's signal at a past bar of its window instead (2024-02-26 00:00 UTC is an entry, 2024-04-14 00:00 UTC an exit; `tests/agent.test.ts` checks both). That message carries `at` with the bar's time, and the Agent page shows "replayed at ..., not live". The swap happens on testnet and buys SAUCE (a testnet token) with HBAR as a stand-in for the rule's asset. Every message from the demo rule says `demo: true`, and the Agent page tags it.
 
 ### On testnet
 
@@ -222,13 +241,16 @@ The browser does all the testing. The servers only hold what has to be trusted b
 
 ## Quality
 
-- 113 unit tests (Vitest) on saved candles; forge tests for the hook and the ENS resolver; both run in CI.
-- Lighthouse 12, mobile run, 4 Dec 2026: Performance 92 to 99 and Accessibility 100 on all three pages; Best practices 100 and SEO 100 on the start page.
+- 211 unit tests (Vitest) on saved candles; forge tests for the hook and the ENS resolver; both run in CI.
+- Lighthouse 12, mobile run, 4 Dec 2026: Performance 92 to 99 and Accessibility 100 on the start, registry and verdict pages; Best practices 100 and SEO 100 on the start page.
 - Keyboard and screen reader: every input has a label, the result area is a polite live region, the current page is marked with `aria-current`.
 
 ## Layout
 
-- `src/main.ts`: hash router for the three pages.
+- `src/main.ts`: hash router (test, famous, registry, agent, verify, one verdict).
+- `src/luck.ts`, `src/robust.ts`, `src/famous.ts`: luck counter, robustness check, the famous rules.
+- `functions/api/decide.ts`: Claude's decision for the Agent panel, streamed.
+- `scripts/pass-search.ts`: the 60-rule PASS search.
 - `src/view-test.ts`: the "Test a rule" page (builder, JSON box, result).
 - `src/view-registry.ts`: the registry list.
 - `src/view-verdict.ts`: one registry entry, with the verify box.
@@ -256,6 +278,18 @@ The browser does all the testing. The servers only hold what has to be trusted b
 - `src/style.css`: styles.
 - `fixtures/`: saved candle files. `public/registry.json`: example registry entries.
 - `scripts/`: fixture download, registry generation, a browser check.
+
+## Limitations
+
+- Many tries produce lucky passes. At a 95% bar, 60 rules give about 3 passes by chance. The PASS search found 5 on 2020-22 and none held up on 2023-25. The luck counter only counts rules tested in one browser, so it cannot see tries made elsewhere.
+- Long-only spot. No shorts, leverage, or position sizing.
+- Testnet only: Hedera testnet and Sepolia. No funds with market value move. The SaucerSwap swap buys SAUCE, a testnet token, as a stand-in for the rule's asset.
+- One data source: Binance candles. A Binance error or a different candle history changes the result. Fills are at the next bar's open with a flat fee, so slippage and thin books are not modelled.
+- The demo rule's signal is replayed at a past bar of its window (labelled "replayed ..., not live"), because its live signal is usually hold. The rule itself was the only PASS among 99 simple rules we tried, so its own PASS is subject to the first point above.
+- The live panel on `#/agent` is a dry run on a test account. Only the hourly agent script sends transactions.
+- The twins match trade count and holding lengths and pick random entry bars. That isolates timing from drift. It does not catch a rule that only works in one market regime, a trend that all long rules ride, or tuning of the rule to its own window.
+- Small trade counts. Under 5 trades there is no verdict, and daily rules over a few years often have 10 to 40 trades, so a percentile moves a lot with one trade.
+- The registry timestamp proves a rule existed before its window. It does not prove the rule was not chosen after seeing other results.
 
 ## Built during the event
 
