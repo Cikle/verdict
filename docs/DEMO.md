@@ -55,12 +55,12 @@ Only if time is left over at the end: change both 50s to 20, click Run. FAIL, be
 
 1. Scroll to "On-chain gate" under the registry list.
 2. Say: "This Uniswap v4 hook on Sepolia lets a wallet swap only if Verdict marked it PASS."
-3. Click "See the swap on Etherscan": the PASS wallet's swap went through.
+3. Click "See the swap on Etherscan": the PASS wallet's swap went through. The "ENS name" row shows the same rule hash and result as text records on `verdict.eth`.
 4. Say: "A wallet marked FAIL gets NotPassed and the swap never happens." If asked, show the `cast call` and its revert from contracts/README.md.
 
 ## 6. What's next (10 s)
 
-Say: "Next, rules get ENS names and the gate moves from testnet to mainnet."
+Say: "Next, every rule gets its own ENS name and the gate moves from testnet to mainnet."
 
 ## Pre-demo checklist
 

@@ -85,6 +85,21 @@ anvil --fork-url https://ethereum-sepolia-rpc.publicnode.com
 forge test --root contracts --match-contract DemoFork --fork-url http://127.0.0.1:8545
 ```
 
+## ENS name on Sepolia
+
+`verdict.eth` (ENSv2 on Sepolia, owner `0x7FC760C37Bf92B1784462B64582b4B722cD04878`) points at `VerdictText` (`0x8A6Db9821002124B2BBF2624d7d717B581680338`), a minimal text resolver only the owner can write. Sepolia's PublicResolverV2 refuses ENSv2 names (it checks the v1 NameWrapper), hence our own. Records: `verdict.rule`, `verdict.result`, `verdict.hedera`, `verdict.gate`, `url`, `description`.
+
+```
+# 1. deploy the resolver + commit (logs the resolver address), then wait 60 s
+forge script contracts/script/Ens.s.sol --root contracts --sig "commit()" --rpc-url https://ethereum-sepolia-rpc.publicnode.com --broadcast
+# 2. register (paid in Sepolia MockUSDC, minted by the script) + write the records
+forge script contracts/script/Ens.s.sol --root contracts --sig "register(address)" <resolver> --rpc-url https://ethereum-sepolia-rpc.publicnode.com --broadcast
+# look it up by name through the ENS UniversalResolver
+cast call 0xeEeEEEeE14D718C2B47D9923Deab1335E144EeEe "resolve(bytes,bytes)(bytes,address)" 0x07766572646963740365746800 $(cast calldata "text(bytes32,string)" $(cast namehash verdict.eth) verdict.rule) --rpc-url https://ethereum-sepolia-rpc.publicnode.com
+```
+
+Fork test of both steps: `forge test --root contracts --match-contract EnsFork --fork-url https://ethereum-sepolia-rpc.publicnode.com`.
+
 ## Deploy
 
 ```

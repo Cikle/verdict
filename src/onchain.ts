@@ -7,6 +7,8 @@ export const GATE = {
   ruleHash: "2b56d5431ba524de7fb9545b116f43a13543819e46bbd93f0b6197a34b9e7846",
   /** Sepolia tx hash of the demo PASS swap; the row is hidden while empty. */
   swapTx: "0x5bc6f27deddca800d081cffc3a2e9f8be9a3907eadafd0d07b1b4a5432aefd44",
+  /** ENS name on Sepolia whose text records carry this rule's hash and result (contracts/script/Ens.s.sol). */
+  ens: "verdict.eth",
 };
 
 const ETHERSCAN = "https://sepolia.etherscan.io";
@@ -22,6 +24,7 @@ export function gateHtml(g = GATE): string {
     row("Gate contract", ext(`${ETHERSCAN}/address/${g.address}`, g.address)) +
     row("PASS wallet", ext(`${ETHERSCAN}/address/${g.passStrategy}`, g.passStrategy)) +
     row("Rule", hashChip(g.ruleHash, `#/v/${g.ruleHash}`)) +
+    row("ENS name", ext(`https://sepolia.app.ens.domains/${g.ens}?tab=records`, g.ens)) +
     (g.swapTx ? row("PASS swap", ext(`${ETHERSCAN}/tx/${g.swapTx}`, "See the swap on Etherscan")) : "") +
     `</tbody></table>`
   );
