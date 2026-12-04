@@ -122,7 +122,9 @@ const isDemo = (e: RegistryEntry) => !e.hedera && !e.result && !e.example;
 function entryHtml(e: RegistryEntry): string {
   const head =
     `<h1>${esc(e.name)}${e.example ? ' <span class="tag">example</span>' : ""}</h1>` +
-    `<p class="lead">One rule, its result against luck, and the proof it was not changed after the test${e.hedera ? " (Hedera timestamp, ENS name)" : ""}.</p>`;
+    (isDemo(e)
+      ? `<p class="lead">The agent's demo rule. It is not registered on Hedera; its backtest result is in the ENS record <code>verdict.result</code> below.</p>`
+      : `<p class="lead">One rule, its result against luck, and the proof it was not changed after the test${e.hedera ? " (Hedera timestamp, ENS name)" : ""}.</p>`);
   const verdict = e.hedera
     ? `<p class="loading">Running the forward test on candles since ${esc(forwardStart(e).slice(0, 10))}...</p>`
     : e.result
@@ -134,7 +136,7 @@ function entryHtml(e: RegistryEntry): string {
     `<p class="sentence">${esc(describe(e.rule))}</p>` +
     table([
       ["Window", windowText(e)],
-      ["Registered", registeredText(e)],
+      ["Registered", isDemo(e) ? "no (demo rule)" : registeredText(e)],
     ]) +
     (e.hedera || isDemo(e) ? `<div id="ens-name" aria-live="polite"></div>` : `<p class="muted">Example, not registered: no ENS name.</p>`) +
     `<h2>Rule hash</h2><p>${hashChip(e.hash)}</p><p class="hashfull">${e.hash}</p>` +

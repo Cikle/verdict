@@ -61,7 +61,7 @@ export function luckHtml(percentile: number, n: number, verdict = ""): string {
     (beyondTwins(n)
       ? `<p class="muted">1,000 twins cannot show more than 99.9%, so this bar is past what they can measure. Percentile moves in steps of 0.1%, so above the 99.9% bar only a rule that beats all 1,000 twins can still pass.</p>`
       : "") +
-    `<p class="muted">The more rules you try, the more likely one passes by chance. We tried 60 famous rules: 5 passed on 2020-22, none held up on 2023-25. ` +
+    `<p class="muted">The more rules you try, the more likely one passes by chance. We tried 60 famous rules: 5 passed on 2020-22, and none of the top 3 held up on 2023-25.` +
     `<a href="https://github.com/Cikle/verdict/blob/main/docs/pass-search.md">How we checked</a></p>` +
     `</div>`
   );
