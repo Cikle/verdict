@@ -30,6 +30,7 @@ describe("agent ENS block", () => {
     expect(h).toContain("&#60;i&#62;buy&#60;/i&#62;");
     expect(h).not.toContain("<i>buy");
     expect(h).toContain("https://hashscan.io/testnet/topic/0.0.5");
+    expect(h).not.toContain("/message/");
     expect(h).toContain(`/nft/${REGISTRY}/11602`);
     expect(h).toContain("consent signed by this account, valid until 2096");
     expect(h).toContain("native ETH on Sepolia");
