@@ -10,7 +10,7 @@ import {SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
 import {PoolSwapTest} from "@uniswap/v4-core/src/test/PoolSwapTest.sol";
 
 /// One swap in the live demo pool, sent as a plain call so a refusal is broadcast and mined as a failed tx.
-/// Run with `--gas-estimate-multiplier 1000`: forge sizes the tx from the simulated (reverting) call, which is too little to be mined.
+/// Run with `--skip-simulation --gas-limit 10000000` (see contracts/README.md): the simulated call reverts, so forge would size the tx too small to be mined.
 /// Env: PRIVATE_KEY (the swapping wallet, read by forge only).
 contract Swap is Script {
     address constant GATE = 0x2875138e705CEAfc4B1c94133c84575E01BA0080;
