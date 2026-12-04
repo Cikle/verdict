@@ -165,6 +165,7 @@ function writeJson() {
 
 function drawBlocks() {
   $("entry-blocks").innerHTML = blockList(draft, "entry");
+  $("entry-any-blocks").innerHTML = blockList(draft, "entry_any");
   $("exit-blocks").innerHTML = blockList(draft, "exit");
 }
 
@@ -175,6 +176,8 @@ function drawInputs() {
   $<HTMLInputElement>("end").value = draft.end.slice(0, 10);
   $<HTMLInputElement>("fee").value = String(draft.fee_bps);
   $<HTMLInputElement>("maxhold").value = draft.max_hold === null ? "" : String(draft.max_hold);
+  for (const [id, v] of [["stoploss", draft.stop_loss], ["takeprofit", draft.take_profit], ["trailing", draft.trailing_stop]] as const)
+    $<HTMLInputElement>(id).value = v === null ? "" : String(v);
   $<HTMLSelectElement>("source").value = saved ? "saved" : "live";
   drawBlocks();
 }
@@ -221,9 +224,21 @@ export function renderTest(app: HTMLElement) {
     <h2>Buy when all of these are true</h2>
     <div id="entry-blocks"></div>
 
+    <h2>And at least one of these (optional)</h2>
+    <p class="lead">Leave this empty to buy as soon as everything above is true. Add blocks here to also need any one of them.</p>
+    <div id="entry-any-blocks"></div>
+
     <h2>Sell when any of these is true</h2>
     <div id="exit-blocks"></div>
     <label>Or sell after this many bars (optional)<input type="number" id="maxhold" min="1" step="1" inputmode="numeric"></label>
+
+    <h2>Stops (optional)</h2>
+    <p class="lead">Stops look at closing prices only. When a close is past the level, the sale happens at the next open, which can be worse than the level.</p>
+    <div class="row">
+      <label>Stop-loss: sell when the close is this % below the buy price<input type="number" id="stoploss" min="0" step="any" inputmode="decimal"></label>
+      <label>Take-profit: sell when the close is this % above the buy price<input type="number" id="takeprofit" min="0" step="any" inputmode="decimal"></label>
+      <label>Trailing stop: sell when the close is this % below its highest close since the buy<input type="number" id="trailing" min="0" step="any" inputmode="decimal"></label>
+    </div>
 
     <h2 id="rule-h">Rule JSON</h2>
     <p class="lead">The builder writes this. Paste your own rule here instead and the builder follows.</p>
@@ -243,6 +258,10 @@ export function renderTest(app: HTMLElement) {
   field("end", () => (draft.end = withDate(draft.end, $<HTMLInputElement>("end").value)));
   field("fee", () => (draft.fee_bps = num("fee")));
   field("maxhold", () => (draft.max_hold = $<HTMLInputElement>("maxhold").value === "" ? null : num("maxhold")));
+  const optNum = (id: string) => ($<HTMLInputElement>(id).value === "" ? null : num(id));
+  field("stoploss", () => (draft.stop_loss = optNum("stoploss")));
+  field("takeprofit", () => (draft.take_profit = optNum("takeprofit")));
+  field("trailing", () => (draft.trailing_stop = optNum("trailing")));
   $("source").addEventListener("input", () => (saved = $<HTMLSelectElement>("source").value === "saved"));
 
   $("example").addEventListener("input", () => {
@@ -260,7 +279,7 @@ export function renderTest(app: HTMLElement) {
     const row = el.closest<HTMLElement>(".block");
     return row ? { list: row.dataset.list as ListName, i: Number(row.dataset.i) } : null;
   };
-  for (const id of ["entry-blocks", "exit-blocks"]) {
+  for (const id of ["entry-blocks", "entry-any-blocks", "exit-blocks"]) {
     $(id).addEventListener("input", (ev) => {
       const el = ev.target as HTMLInputElement | HTMLSelectElement;
       const at = blockOf(el);

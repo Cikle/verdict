@@ -13,6 +13,14 @@ const BLOCK_KEYS: Record<string, string[]> = {
   breakout: ["type", "n", "dir"],
   pct_change: ["type", "n", "op", "value"],
   hold_bars: ["type", "n"],
+  ema_cross: ["type", "fast", "slow", "dir"],
+  macd: ["type", "fast", "slow", "signal", "op"],
+  bollinger: ["type", "n", "k", "side"],
+  volume_spike: ["type", "n", "mult"],
+};
+
+const bars = (b: Obj, f: string, t: string, errs: string[]) => {
+  if (!isInt(b[f]) || (b[f] as number) < 1 || (b[f] as number) > 1000) errs.push(`${t}.${f} must be a whole number 1-1000`);
 };
 
 function checkBlock(b: unknown, where: string, isExit: boolean, errs: string[]): Block | null {
@@ -29,7 +37,20 @@ function checkBlock(b: unknown, where: string, isExit: boolean, errs: string[]):
   for (const k of Object.keys(b)) {
     if (!BLOCK_KEYS[t]!.includes(k)) errs.push(`${t}.${k} is not a known field`);
   }
-  if (!isInt(b.n) || b.n < 1 || b.n > 1000) errs.push(`${t}.n must be a whole number 1-1000`);
+  for (const f of BLOCK_KEYS[t]!) if (["n", "fast", "slow", "signal"].includes(f)) bars(b, f, t, errs);
+  if (t === "ema_cross") {
+    if (b.dir !== "up" && b.dir !== "down") errs.push('ema_cross.dir must be "up" or "down"');
+    if (isInt(b.fast) && isInt(b.slow) && b.fast >= b.slow) errs.push("ema_cross.fast must be smaller than slow");
+  }
+  if (t === "macd") {
+    if (b.op !== "above" && b.op !== "below") errs.push('macd.op must be "above" or "below"');
+    if (isInt(b.fast) && isInt(b.slow) && b.fast >= b.slow) errs.push("macd.fast must be smaller than slow");
+  }
+  if (t === "bollinger") {
+    if (b.side !== "below_lower" && b.side !== "above_upper") errs.push('bollinger.side must be "below_lower" or "above_upper"');
+    if (!isNum(b.k) || b.k <= 0 || b.k > 10) errs.push("bollinger.k must be a number above 0 and up to 10");
+  }
+  if (t === "volume_spike" && (!isNum(b.mult) || b.mult <= 0 || b.mult > 1000)) errs.push("volume_spike.mult must be a number above 0");
   if (t === "hold_bars" && !isExit) errs.push("hold_bars can only be used in exit");
   if (t === "price_vs_sma" && b.side !== "above" && b.side !== "below")
     errs.push(`${t}.side must be "above" or "below"`);
@@ -42,7 +63,7 @@ function checkBlock(b: unknown, where: string, isExit: boolean, errs: string[]):
   return errs.length === before ? (b as unknown as Block) : null;
 }
 
-function checkList(x: unknown, name: "entry" | "exit", errs: string[]): Block[] {
+function checkList(x: unknown, name: "entry" | "entry_any" | "exit", errs: string[]): Block[] {
   if (!Array.isArray(x)) {
     errs.push(`${name} must be a list of blocks`);
     return [];
@@ -53,12 +74,14 @@ function checkList(x: unknown, name: "entry" | "exit", errs: string[]): Block[] 
   });
 }
 
+const PCT_FIELDS = ["stop_loss_pct", "take_profit_pct", "trailing_stop_pct"] as const;
+
 export function validateRule(input: unknown): ValidationResult {
   const errs: string[] = [];
   if (!isObj(input)) return { ok: false, errors: ["rule must be a JSON object"] };
   const r = input;
   for (const k of Object.keys(r)) {
-    if (!["v", "asset", "timeframe", "window", "fee_bps", "entry", "exit", "max_hold_bars"].includes(k))
+    if (!["v", "asset", "timeframe", "window", "fee_bps", "entry", "entry_any", "exit", "max_hold_bars", ...PCT_FIELDS].includes(k))
       errs.push(`${k} is not a known field`);
   }
   if (r.v !== 1) errs.push("v must be 1");
@@ -82,11 +105,18 @@ export function validateRule(input: unknown): ValidationResult {
   if (r.max_hold_bars !== undefined && (!isInt(r.max_hold_bars) || r.max_hold_bars < 1))
     errs.push("max_hold_bars must be a whole number >= 1");
 
+  for (const f of PCT_FIELDS) {
+    if (r[f] !== undefined && (!isNum(r[f]) || r[f] <= 0 || r[f] >= 100 * (f === "take_profit_pct" ? 100 : 1)))
+      errs.push(`${f} must be a number above 0 and ${f === "take_profit_pct" ? "below 10000" : "below 100"}`);
+  }
+
   const entry = checkList(r.entry, "entry", errs);
+  const entryAny = r.entry_any === undefined ? undefined : checkList(r.entry_any, "entry_any", errs);
   const exit = checkList(r.exit, "exit", errs);
   if (Array.isArray(r.entry) && r.entry.length === 0) errs.push("entry needs at least one block");
-  if (Array.isArray(r.exit) && r.exit.length === 0 && r.max_hold_bars === undefined)
-    errs.push("exit needs at least one block or max_hold_bars");
+  if (Array.isArray(r.entry_any) && r.entry_any.length === 0) errs.push("entry_any needs at least one block (or leave it out)");
+  if (Array.isArray(r.exit) && r.exit.length === 0 && r.max_hold_bars === undefined && PCT_FIELDS.every((f) => r[f] === undefined))
+    errs.push("exit needs at least one block, max_hold_bars or a stop");
 
   if (errs.length) return { ok: false, errors: errs };
   const rule: Rule = {
@@ -96,8 +126,10 @@ export function validateRule(input: unknown): ValidationResult {
     window: { start: (w as Obj).start as string, end: (w as Obj).end as string },
     fee_bps: fee as number,
     entry,
+    ...(entryAny ? { entry_any: entryAny } : {}),
     exit,
     ...(r.max_hold_bars !== undefined ? { max_hold_bars: r.max_hold_bars as number } : {}),
+    ...Object.fromEntries(PCT_FIELDS.filter((f) => r[f] !== undefined).map((f) => [f, r[f] as number])),
   };
   return { ok: true, rule };
 }
