@@ -4,6 +4,27 @@ Verdict tests a trading idea against luck. You write the idea as an exact rule, 
 
 Live: https://verdict-84k.pages.dev
 
+![Verdict demo: test a rule, see the histogram and verdict, then the registry, agent and verify pages](docs/demo.gif)
+
+## How the parts connect
+
+```mermaid
+flowchart LR
+  A["Rule text"] --> B["Rule hash (SHA-256)"]
+  B --> C["Hedera HCS registry topic"]
+  B --> D["Backtest vs 1,000 random twins"]
+  D --> E{"PASS or FAIL"}
+  E --> F["ENS subname r-hash.verdict.eth records"]
+  E --> G["Uniswap v4 hook gate: PASS allowed, FAIL refused on-chain"]
+  H["Agent"] --> I["Reads verdicts"]
+  I --> J["Claude decision"]
+  J --> K["Code limits"]
+  K --> L["SaucerSwap swap"]
+  L --> M["HCS agent topic"]
+  M --> N["agent.verdict.eth records, ERC-8004 identity"]
+  F -.-> I
+```
+
 ## The problem
 
 Most backtests look good by luck. Try enough rules on one stretch of price history and some will win, and the winners say nothing about the future. Verdict asks a simpler question: does this rule beat what random trading with the same habits would have done?
