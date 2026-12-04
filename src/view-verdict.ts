@@ -1,5 +1,5 @@
 import { BAR_MS, fetchCandles } from "./data";
-import { RULE_KEYS, ruleName } from "./ens";
+import { parseName, resolveRule, RULE_KEYS, ruleName } from "./ens";
 import { famousOnce } from "./famous";
 import { fillEns } from "./onchain";
 import { describe } from "./describe";
@@ -164,11 +164,31 @@ async function wireChain(e: RegistryEntry, fetchFn: typeof fetch = fetch) {
   });
 }
 
-export async function renderVerdict(app: HTMLElement, hash: string) {
+/** #/v/<ENS name>: resolve the name's verdict.rule live on Sepolia, then show that rule's page. */
+export async function renderVerdictName(app: HTMLElement, name: string) {
+  const route = location.hash;
+  app.innerHTML = `<h1>Verdict</h1><p class="loading">Resolving ${esc(name)} on Sepolia...</p>`;
+  let r: Awaited<ReturnType<typeof resolveRule>>;
+  try {
+    r = await resolveRule(name);
+  } catch (e) {
+    r = { error: `Couldn't read ENS right now (${(e as Error).message}). Try again in a minute` };
+  }
+  if (location.hash !== route) return; // the reader moved on
+  if ("error" in r) app.innerHTML = `<h1>Verdict</h1>${errorList([`${r.error}.`])}`;
+  else await renderVerdict(app, r.hash, name);
+}
+
+export async function renderVerdict(app: HTMLElement, hash: string, from?: string) {
   if (!HASH_RE.test(hash)) {
-    app.innerHTML = `<h1>Verdict</h1>${errorList(["That is not a rule hash. A hash is 64 characters, 0-9 and a-f."])}`;
+    const name = parseName(hash);
+    if (name && !/^[0-9a-f]*$/.test(name)) return renderVerdictName(app, name);
+    app.innerHTML = `<h1>Verdict</h1>${errorList(["That is not a rule hash or an ENS name. A hash is 64 characters, 0-9 and a-f; a name looks like r-2b56d543.verdict.eth."])}`;
     return;
   }
+  const resolved = from
+    ? `<p class="sentence">Resolved from <a href="https://sepolia.app.ens.domains/${esc(from)}?tab=records" target="_blank" rel="noopener">${esc(from)}</a>: its <code>verdict.rule</code> record on Sepolia names this rule.</p>`
+    : "";
   app.innerHTML = `<p class="loading">Loading the registry...</p>`;
   let head: string;
   let entry: RegistryEntry | undefined;
@@ -182,7 +202,7 @@ export async function renderVerdict(app: HTMLElement, hash: string) {
     head = `<h1>Verdict</h1>${errorList([(err as Error).message])}<p class="hash">${hash}</p>`;
   }
   app.innerHTML =
-    head +
+    head.replace("</h1>", "</h1>" + resolved) +
     `<h2>Verify</h2><p class="lead">Paste a rule's JSON. Verdict hashes it again and says whether it is the rule behind this hash. Spacing and key order do not matter.</p>` +
     `<textarea id="verify-text" rows="10" spellcheck="false" aria-label="Rule JSON to verify"></textarea>` +
     `<button id="verify" type="button" class="primary">Verify</button>` +

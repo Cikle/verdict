@@ -226,6 +226,9 @@ table.kv td { font-family: var(--mono); font-variant-numeric: tabular-nums; text
 table.kv.gate td { white-space: normal; overflow-wrap: anywhere; }
 table.kv.gate td h2, table.kv.gate td .lead, table.kv.gate td > p, table.kv.gate td > div > p { text-align: left; font-family: var(--text); white-space: normal; max-width: none; }
 table.kv.gate td table.kv th { white-space: nowrap; padding-right: 24px; }
+table.kv th code.key { display: block; margin-top: 2px; font: 11.5px var(--mono); color: var(--faint); white-space: normal; overflow-wrap: anywhere; }
+table.kv td > p.prose { margin: 0; }
+table.kv td ol.plain { margin: 0; padding: 0; list-style-position: inside; }
 table.list { font-size: 14px; }
 table.list.reg th:nth-child(2), table.list.reg td:nth-child(2) { width: 46%; }
 table.list thead th { font-size: 13px; font-weight: 500; color: var(--muted); border-bottom: 1px solid var(--line-2); }

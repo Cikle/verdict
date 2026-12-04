@@ -20,6 +20,9 @@ import {
   agentRegistrationKey,
   bytesArg,
   calldata,
+  CONSENT_TYPEHASH,
+  consentDigest,
+  consentDomain,
   decodeBytesAt,
   decodeString,
   dnsEncode,
@@ -325,15 +328,8 @@ export async function updateAgentRecords(agentKey: string, records: Partial<Reco
   return (await s.send(cfg.agentResolver, multicall(calls), `agent records (${calls.length})`)).hash;
 }
 
-// ENSIP-28 consent: EIP-712, domain {name, version, chainId} without verifyingContract.
-const k256 = (s: string) => bytesToHex(keccak_256(utf8ToBytes(s)));
-export const CONSENT_TYPEHASH = k256("Consent(bytes32 node,uint256 accountChainId,address account,uint256 expiresAt)");
-export const consentDomain = (chainId = SEPOLIA_CHAIN_ID) =>
-  bytesToHex(keccak_256(hexToBytes(k256("EIP712Domain(string name,string version,uint256 chainId)") + k256("ENS Name Owned Accounts") + k256("1") + uintArg(chainId).word)));
-export function consentDigest(node: string, account: string, expiresAt: number, chainId = SEPOLIA_CHAIN_ID): Uint8Array {
-  const struct = keccak_256(hexToBytes(CONSENT_TYPEHASH + wordArg(node).word + uintArg(chainId).word + addressArg(account).word + uintArg(expiresAt).word));
-  return keccak_256(new Uint8Array([0x19, 0x01, ...hexToBytes(consentDomain(chainId)), ...struct]));
-}
+// ENSIP-28 consent digest lives in src/ens.ts (the site checks the signature too).
+export { CONSENT_TYPEHASH, consentDigest, consentDomain };
 /** abi.encode(uint256 expiresAt, bytes signature) with a 65-byte r|s|v signature by the account itself. */
 export function consentValue(agentKey: string, node: string, expiresAt: number): string {
   const sig = secp256k1.sign(consentDigest(node, addressOf(rawKey(agentKey)), expiresAt), rawKey(agentKey));

@@ -1,5 +1,18 @@
 import { readFileSync } from "node:fs";
 import { fromFixture } from "../src/data";
+import type { AgentRecords } from "../src/ens";
+
+/** Agent ENS records with only `texts` set, plus overrides. */
+export const agentRecords = (texts: Record<string, string>, more: Partial<AgentRecords> = {}): AgentRecords => ({
+  texts,
+  wallet: "",
+  payment: null,
+  account: "",
+  consent: null,
+  registration: null,
+  resolver: "",
+  ...more,
+});
 
 export const loadFixture = (name: string) =>
   fromFixture(JSON.parse(readFileSync(`fixtures/${name}.json`, "utf8")));

@@ -1,5 +1,6 @@
 // The Verdict agent: recompute each rule's verdict, read its live signal, ask Claude, apply the guardrails in code,
-// swap on SaucerSwap (Hedera testnet) and post every decision to an HCS topic.
+// swap on SaucerSwap (Hedera testnet) and post every decision to an HCS topic. A registry rule is traded only if its ENS
+// name r-<hash8>.verdict.eth resolves on Sepolia to that rule's hash (ensListed below).
 // Run: HEDERA_ENV_FILE=<path> ANTHROPIC_KEY_FILE=<path> npx vite-node scripts/agent.ts [--once] [--dry-run] [--demo]
 // --dry-run: no swap, no HCS post. --demo: also run the demo rule (labelled demo in every message). --demo-at <ISO>: see below.
 // Without --once it runs hourly.
@@ -25,7 +26,8 @@ import { AGENT_PROMPT, DECISION_SCHEMA, DEMO, decisionText, encodeLog, factsMess
 import { BAR_MS, fetchCandles, sliceWindow } from "../src/data";
 import { ruleHash } from "../src/hash";
 import { MIRROR } from "../src/hedera";
-import { loadRegistry } from "../src/registry";
+import { loadRegistry, type RegistryEntry } from "../src/registry";
+import { resolveText, ruleName, ruleNameMismatch } from "../src/ens";
 import type { Rule } from "../src/rule";
 import { runVerdict } from "../src/twins";
 import { forwardProgressText } from "../src/explain";
@@ -201,9 +203,28 @@ async function topicId(): Promise<string | null> {
   return id;
 }
 
+/**
+ * ENS is the source of truth for which rules the agent may trade: registry.json only lists candidates, and each one's
+ * r-<hash8>.verdict.eth must resolve on Sepolia with verdict.rule equal to its hash. Anything else is refused (fail closed).
+ */
+async function ensListed(list: RegistryEntry[]): Promise<RegistryEntry[]> {
+  let records: string[];
+  try {
+    records = await Promise.all(list.map((e) => resolveText(ruleName(e.hash), "verdict.rule")));
+  } catch (e) {
+    console.log(`ENS read failed, no registry rule is traded this run: ${(e as Error).message.slice(0, 120)}`);
+    return [];
+  }
+  return list.filter((e, i) => {
+    const why = ruleNameMismatch(e.hash, records[i]!);
+    console.log(why ? `refuse ${e.hash.slice(0, 8)} "${e.name}": ${why}` : `ENS ${ruleName(e.hash)} -> ${e.hash.slice(0, 8)}: ok`);
+    return !why;
+  });
+}
+
 async function run() {
   const now = Date.now();
-  const list = await loadRegistry((async () => new Response(readFileSync("public/registry.json", "utf8"))) as unknown as typeof fetch);
+  const list = await ensListed(await loadRegistry((async () => new Response(readFileSync("public/registry.json", "utf8"))) as unknown as typeof fetch));
   const targets: Target[] = list.map((e) => ({ name: e.name, hash: e.hash, rule: e.rule, demo: false, registered_at: e.registered_at, hedera: e.hedera }));
   if (demo) targets.push({ ...DEMO, hash: await ruleHash(DEMO.rule), demo: true });
 

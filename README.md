@@ -145,6 +145,8 @@ Scripts:
 
 On the site, `src/ens.ts` reads names live in the browser: `resolveTexts(name, keys)` sends one batched JSON-RPC request of `UniversalResolver.resolve(dnsName, text(node, key))` calls to a public Sepolia RPC. Each verdict page of a registered rule shows its name and records; the Registry page shows `verdict.eth`'s.
 
+Read path: the site and the agent get facts from ENS, not from files. `#/v/r-2b56d543.verdict.eth` (or the name box on Verify) resolves the name's `verdict.rule` and opens that rule; an `r-<8hex>` name must point at a hash starting with those 8 hex. The agent card resolves every record of `agent.verdict.eth` and decodes it: ERC-7930 payment addresses, the ENSIP-28 consent (signature recovered and checked against the account), and the ERC-8004 id, taken from the ENSIP-25 key itself. Records can't be listed, so the keys come from the resolver's change events (`eth_getLogs` on Tenderly's public Sepolia gateway); values are always resolved. `scripts/agent.ts` trades a `registry.json` rule only if `r-<hash8>.verdict.eth` resolves to exactly its hash; any other rule is refused, and the log line says why.
+
 On Sepolia now (4 Dec 2026): subregistry `0x039c0f30aa4c315b959ba0f0bbd9863685a26b4e`, rules resolver `0x15b7fda0aa7cb4711896ec287a59f12edce3eb88`, agent resolver `0x0a8053469532308f4d916b1b07d1b0058e836a5a`, ERC-8004 agent id 11602, agent `0x6c859a580bd3d7b80311f6c1cbe035606722b31b` (all in `public/ens.json`). Fork test of the subname and delegation flow: `contracts/test/EnsSubnameFork.t.sol`.
 
 Check it yourself:
