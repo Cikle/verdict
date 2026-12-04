@@ -51,9 +51,16 @@ Open the site on "Test a rule". Say: "Anyone can show you a backtest that looks 
 3. In the Verify box on that page, paste the rule JSON shown on the page and click Verify. It confirms the rule matches the hash. Then change one number and click Verify again: it says "No match" and shows the different hash.
 4. Say: "Spacing and key order don't matter. Any real change does."
 
-## 5. What's next (20 s)
+## 5. On-chain gate (20 s)
 
-Say: "Next, the hash gets registered on Hedera so the timestamp can't be argued with, rules get ENS names, a Uniswap v4 gate can allow only strategies that passed, and an AI helper turns an idea in plain words into a rule."
+1. Scroll to "On-chain gate" under the registry list.
+2. Say: "This Uniswap v4 hook on Sepolia lets a wallet swap only if Verdict marked it PASS."
+3. Click "See the swap on Etherscan": the PASS wallet's swap went through.
+4. Say: "A wallet marked FAIL gets NotPassed and the swap never happens." If asked, show the `cast call` and its revert from contracts/README.md.
+
+## 6. What's next (10 s)
+
+Say: "Next, rules get ENS names and the gate moves from testnet to mainnet."
 
 ## Pre-demo checklist
 

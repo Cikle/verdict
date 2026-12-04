@@ -1,5 +1,6 @@
 import { describe } from "./describe";
 import { esc, hashChip, verdictTag } from "./format";
+import { gateHtml } from "./onchain";
 import { registryOnce, type RegistryEntry } from "./registry";
 
 export const windowText = (e: RegistryEntry) => `${e.rule.window.start.slice(0, 10)} to ${e.rule.window.end.slice(0, 10)}`;
@@ -32,7 +33,7 @@ const skeleton = () =>
   `</tbody></table>`;
 
 export async function renderRegistry(app: HTMLElement) {
-  app.innerHTML = `<h1>Registry</h1><p class="lead">Rules that were frozen with a hash before they were tested. Open one to see everything about it and to check a rule against its hash.</p><div id="reg">${skeleton()}</div>`;
+  app.innerHTML = `<h1>Registry</h1><p class="lead">Rules that were frozen with a hash before they were tested. Open one to see everything about it and to check a rule against its hash.</p><div id="reg">${skeleton()}</div>${gateHtml()}`;
   const box = document.getElementById("reg")!;
   try {
     box.innerHTML = registryTable(await registryOnce());
