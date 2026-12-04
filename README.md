@@ -112,7 +112,7 @@ Proof on Sepolia Etherscan (4 Dec 2026):
 
 An earlier hand-set run (one wallet marked PASS, FAIL, PASS again) is in `contracts/README.md`.
 
-The hook contract: [`0x2875…0080`](https://sepolia.etherscan.io/address/0x2875138e705CEAfc4B1c94133c84575E01BA0080). The check that refuses the swap is [`VerdictGate.sol` L81](contracts/src/VerdictGate.sol#L81) inside `beforeSwap` ([L74-L83](contracts/src/VerdictGate.sol#L74-L83)).
+The hook contract: [`0x2875…0080`](https://sepolia.etherscan.io/address/0x2875138e705CEAfc4B1c94133c84575E01BA0080) (source verified, exact match: [Sourcify](https://repo.sourcify.dev/11155111/0x2875138e705CEAfc4B1c94133c84575E01BA0080)). The check that refuses the swap is [`VerdictGate.sol` L81](contracts/src/VerdictGate.sol#L81) inside `beforeSwap` ([L74-L83](contracts/src/VerdictGate.sol#L74-L83)).
 
 Where the Uniswap integration lives:
 
