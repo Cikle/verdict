@@ -33,7 +33,8 @@ Open the site on "Test a rule". Say: "Anyone can show you a backtest that looks 
 1. In "Your idea", type: `Buy bitcoin after a big dip, sell when it recovers`. Click "Draft a rule".
 2. Say: "Ideas start in words. The helper turns them into an exact rule and asks when something is unclear, like how big a dip. Its answer goes through the same validator as a hand-written rule, so it can't invent a rule the app won't run."
 3. If it asks a question, answer it once and click "Answer and redraft". Then move on: the demo uses rule A below.
-4. If it shows an error, skip 1b (about 20 s shorter) and go on with section 2. It only works on the live site, not on `npm run dev`.
+4. Reload the page before section 2: the AI rule replaced the builder, and section 2 needs the defaults back.
+5. If it shows an error, skip 1b (about 20 s shorter) and go on with section 2. It only works on the live site, not on `npm run dev`.
 
 ## 2. Write a rule (40 s)
 

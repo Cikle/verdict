@@ -63,7 +63,7 @@ Verdict uses Hedera Consensus Service as a public notary for trading rules. Befo
 
 ### AI (only if the prize page lists an AI track)
 
-Verdict's AI helper turns a trading idea in plain words into an exact rule. A Cloudflare Pages Function sends the idea to Claude with a fixed JSON schema; when something is unclear (how big a dip? how long to hold?) it asks instead of guessing. Its answer then goes through the same validator as a hand-written rule, so the model can never produce a rule the app would not run, and the user confirms the rule before testing it. The API key stays on the server with a monthly spend limit.
+Verdict's AI helper turns a trading idea in plain words into an exact rule. A Cloudflare Pages Function sends the idea to Claude with a fixed JSON schema; when something is unclear (how big a dip? how long to hold?) it asks, and drafts with sensible defaults meanwhile. Its answer then goes through the same validator as a hand-written rule, so the model can never produce a rule the app would not run, and the user confirms the rule before testing it. The API key stays on the server with a monthly spend limit.
 
 ## Video (2 to 4 min, Cikle records)
 
