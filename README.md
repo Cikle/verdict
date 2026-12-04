@@ -101,7 +101,7 @@ npx vite-node scripts/ens-sync.ts gate --dry-run   # compute, compare, simulate;
 npx vite-node scripts/ens-sync.ts gate --swap      # sync, then one demo swap per wallet, recorded in public/gate.json
 ```
 
-The Registry page reads `verdictOf` live from Sepolia for both wallets ([`src/onchain.ts` L52](src/onchain.ts#L48)) and shows the swaps from `public/gate.json`.
+The Registry page reads `verdictOf` live from Sepolia for both wallets ([`src/onchain.ts` L48](src/onchain.ts#L48)) and shows the swaps from `public/gate.json`.
 
 Proof on Sepolia Etherscan (4 Dec 2026):
 
