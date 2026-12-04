@@ -8,6 +8,7 @@ import { explain, forwardProgressText } from "./explain";
 import { errorList, esc, hashChip, pc, table, verdictHtml } from "./format";
 import { checkOnChain, consensusToIso, hashscanUrl } from "./hedera";
 import { HASH_RE, registryOnce, verifyRuleText, type RegistryEntry, type RegistryResult } from "./registry";
+import type { BoardRow } from "./leaderboard";
 import { shareUrl } from "./share";
 import { MIN_TRADES, runVerdict } from "./twins";
 import { registeredText, windowText } from "./view-registry";
@@ -27,6 +28,28 @@ async function forwardCandles(e: RegistryEntry, nowMs: number) {
 export async function forwardTrades(e: RegistryEntry, nowMs: number): Promise<number> {
   const k = await forwardCandles(e, nowMs);
   return k.length === 0 ? 0 : runBacktest(e.rule, k).nTrades;
+}
+
+/** Leaderboard row: one candle fetch; the twins run only once the window has closed with enough trades. */
+export async function forwardRow(e: RegistryEntry, nowMs: number): Promise<BoardRow> {
+  const k = await forwardCandles(e, nowMs);
+  const closed = nowMs > Date.parse(e.rule.window.end);
+  const row: BoardRow = { entry: e, trades: 0, ret: null, hold: null, closed };
+  if (k.length > 0) {
+    const bt = runBacktest(e.rule, k);
+    row.trades = bt.nTrades;
+    row.ret = bt.totalReturn;
+    row.hold = bt.buyHold;
+  }
+  if (closed) {
+    if (row.trades < MIN_FORWARD_TRADES) row.verdict = "NOT ENOUGH TRADES";
+    else {
+      const v = runVerdict(e.rule, k, e.hash);
+      row.verdict = v.verdict;
+      row.percentile = v.percentile;
+    }
+  }
+  return row;
 }
 
 /** Forward test for a registered rule: only candles that closed after the registration time. */

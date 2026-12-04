@@ -287,5 +287,6 @@ ol.run summary { cursor: pointer; }
   table.kv.gate td { padding-top: 2px; }
   table.kv.gate td table.kv th { white-space: normal; padding-right: 0; }
   table.list td, table.list td:last-child { display: block; border: 0; padding: 2px 0; text-align: left; }
+  table.list.board td::before { min-width: 112px; }
   table.list td::before { content: attr(data-label); display: inline-block; min-width: 92px; font-size: 13px; color: var(--faint); }
 }
