@@ -19,8 +19,8 @@ export function registryTable(list: RegistryEntry[]): string {
         `<td data-label="Name">${esc(e.name)}${e.example ? ' <span class="tag">example</span>' : ""}</td>` +
         `<td data-label="Rule">${esc(describe(e.rule))}</td>` +
         `<td data-label="Hash">${hashChip(e.hash, `#/v/${e.hash}`)}</td>` +
-        `<td data-label="Registered" class="n">${esc(registeredText(e))}</td>` +
-        `<td data-label="Window" class="n">${esc(windowText(e))}</td>` +
+        `<td data-label="Registered" class="n">${esc(registeredText(e)).replace(" ", "<br>")}</td>` +
+        `<td data-label="Window" class="n">${esc(windowText(e)).replace(" to ", "<br>to ")}</td>` +
         `<td data-label="Verdict">${verdictCell(e)}</td>` +
         `</tr>`,
     )

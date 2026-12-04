@@ -197,8 +197,7 @@ table.kv.gate td { white-space: normal; overflow-wrap: anywhere; }
 table.kv.gate td h2, table.kv.gate td .lead { text-align: left; font-family: var(--text); white-space: normal; max-width: none; }
 table.kv.gate td table.kv th { white-space: nowrap; padding-right: 24px; }
 table.list { font-size: 14px; }
-table.list th:nth-child(2), table.list td:nth-child(2) { width: 42%; min-width: 300px; }
-table.list td:nth-child(1) { min-width: 170px; }
+table.list th:nth-child(2), table.list td:nth-child(2) { width: 46%; }
 table.list thead th { font-size: 13px; font-weight: 500; color: var(--muted); border-bottom: 1px solid var(--line-2); }
 table.list tbody tr:hover { background: #ffffff05; }
 table.list td.n { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 12.5px; color: var(--muted); white-space: nowrap; }
@@ -228,7 +227,8 @@ table.list thead th:last-child { text-align: right; padding-right: 0; }
   .hist text { font-size: 28px; stroke-width: 8px; } /* the 640-wide viewBox shrinks to ~0.56 on a phone: ~16px */
   table.list thead { display: none; }
   table.list tr { display: block; padding: 12px 0; border-bottom: 1px solid var(--line); }
-  table.list th:nth-child(2), table.list td:nth-child(2), table.list td:nth-child(1) { width: auto; min-width: 0; }
+  table.list th:nth-child(2), table.list td:nth-child(2) { width: auto; }
+  table.list td.n br { display: none; } /* phones: dates fit on one line */
   table.kv.gate tr, table.kv.gate th, table.kv.gate td { display: block; text-align: left; }
   table.kv.gate th { padding: 10px 0 0; border: 0; }
   table.kv.gate td { padding-top: 2px; }
