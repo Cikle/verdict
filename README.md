@@ -1,6 +1,6 @@
 # Verdict
 
-Verdict tests a trading idea against luck. You write the idea as an exact rule, Verdict freezes it with a hash, runs it over real historical candles, and compares the result with 1,000 random "twins" that trade as often and stay in the market as long. It runs entirely in the browser, with no server and no API keys.
+Verdict tests a trading idea against luck. You write the idea as an exact rule, Verdict freezes it with a hash, runs it over real historical candles, and compares the result with 1,000 random "twins" that trade as often and stay in the market as long. The test itself runs entirely in the browser. The one server part is an optional AI helper that drafts a rule from plain words; its API key stays on the server.
 
 Live: https://verdict-84k.pages.dev
 
@@ -82,6 +82,7 @@ Add `--dry-run` to see the hash and message without sending anything. The first 
 - `src/histogram.ts`: SVG histogram of twin returns.
 - `src/registry.ts`: registry loading and hash verification.
 - `src/hedera.ts`: registry message format and the mirror node check (no SDK).
+- `functions/api/idea.ts`: the AI helper, a Cloudflare Pages Function. It sends the idea to Claude with a fixed JSON schema, then runs the answer through the same validator as a hand-written rule, so the model can never produce a rule the app would not accept. `src/idea.ts` holds the prompt, schema and checks.
 - `scripts/register.ts`: Hedera registration (the SDK is used here only).
 - `src/format.ts`: HTML escaping and number formatting.
 - `src/examples.ts`: example rules.
@@ -91,10 +92,9 @@ Add `--dry-run` to see the hash and message without sending anything. The first 
 
 ## Built during the event
 
-The rule format and validator, the hash, the backtester, the twin test and verdict, the rule builder page, the histogram, the registry with example entries, and hash verification of pasted rules. Tests run on saved candles only.
+The rule format and validator, the hash, the backtester, the twin test and verdict, the rule builder page, the histogram, the registry with example entries, and hash verification of pasted rules, and the AI helper that drafts a rule from an idea in words and asks about what is unclear. Tests run on saved candles only.
 
 ## Roadmap
 
 - ENS names for registered rules (#7).
 - Uniswap v4 gate that only allows a strategy that passed (#8).
-- AI helper that turns an idea in plain words into a rule (#9).

@@ -16,6 +16,7 @@
     "vitest": "^2.1.0"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.17.0",
     "@hashgraph/sdk": "^2.81.0"
   }
 }
