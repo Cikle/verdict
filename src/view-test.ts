@@ -102,14 +102,19 @@ let answers: QA[] = [];
 
 async function askHelper(withAnswers: boolean) {
   const box = $("idea-out");
-  const idea = $<HTMLTextAreaElement>("idea").value;
+  const msg = $("idea-msg"); // loading and errors go here, so the questions and typed answers survive a failure
+  const ideaBox = $<HTMLTextAreaElement>("idea");
+  const idea = ideaBox.value;
   // Saved into `answers` only when the request works, so a failed redraft can be retried.
   const next = withAnswers
     ? [...answers, ...asked.map((q, i) => ({ q, a: $<HTMLInputElement>(`ans-${i}`).value.trim() })).filter((x) => x.a)]
     : [];
   const btn = $<HTMLButtonElement>("draft");
-  btn.disabled = true;
-  box.innerHTML = `<p class="loading">Drafting a rule...</p>`;
+  const redraft = document.getElementById("redraft") as HTMLButtonElement | null;
+  // Locked while waiting, so the idea cannot change under an answer that is on its way.
+  btn.disabled = ideaBox.readOnly = true;
+  if (redraft) redraft.disabled = true;
+  msg.innerHTML = `<p class="loading">Drafting a rule...</p>`;
   try {
     const res = await fetch("/api/idea", {
       method: "POST",
@@ -118,7 +123,7 @@ async function askHelper(withAnswers: boolean) {
     });
     const r = (await res.json()) as IdeaResponse;
     if (!r.ok) {
-      box.innerHTML = errorList([r.error]);
+      msg.innerHTML = errorList([r.error]);
       return;
     }
     answers = next;
@@ -127,17 +132,19 @@ async function askHelper(withAnswers: boolean) {
     drawInputs();
     writeJson();
     asked = r.questions;
+    msg.innerHTML = "";
     box.innerHTML =
       `<p>${esc(r.note)}</p><p class="muted">The rule is loaded below. Check it, then run the verdict.</p>` +
       (asked.length
         ? `<h3>To sharpen it</h3>` +
-          asked.map((q, i) => `<label>${esc(q)}<input id="ans-${i}" type="text" autocomplete="off"></label>`).join("") +
+          asked.map((q, i) => `<label>${esc(q)}<input id="ans-${i}" type="text" autocomplete="off" maxlength="200"></label>`).join("") +
           `<button id="redraft" type="button">Answer and redraft</button>`
         : "");
   } catch {
-    box.innerHTML = errorList(["The helper could not be reached. Build the rule by hand below."]);
+    msg.innerHTML = errorList(["The helper could not be reached. Build the rule by hand below."]);
   } finally {
-    btn.disabled = false;
+    btn.disabled = ideaBox.readOnly = false;
+    if (redraft?.isConnected) redraft.disabled = false;
   }
 }
 
@@ -193,6 +200,7 @@ export function renderTest(app: HTMLElement) {
     You still check the rule before it runs.</p>
     <label>Your idea<textarea id="idea" rows="4" maxlength="3000" placeholder="Buy bitcoin after a big dip, sell when it recovers"></textarea></label>
     <button id="draft" type="button">Draft a rule</button>
+    <div id="idea-msg" aria-live="polite"></div>
     <div id="idea-out" aria-live="polite"></div>
     </section>
 
@@ -305,6 +313,7 @@ export function renderTest(app: HTMLElement) {
     asked = [];
     answers = [];
     $("idea-out").innerHTML = "";
+    $("idea-msg").innerHTML = "";
   });
   $("idea-out").addEventListener("click", (ev) => {
     if ((ev.target as HTMLElement).id === "redraft") void askHelper(true);
