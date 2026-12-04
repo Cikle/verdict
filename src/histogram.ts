@@ -7,10 +7,13 @@ const ROW = [28, 70, 112]; // label rows: pass line, median, your rule (lowest, 
 
 const pct = (x: number) => `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x * 100).toFixed(0)}%`;
 
-/** SVG histogram of twin returns with your rule, the pass line (95th-percentile twin) and the median marked. `twins` need not be sorted. */
-export function histogramSvg(twins: number[], real: number): string {
+/** SVG histogram of twin returns with your rule, the pass line (95th-percentile twin) and the median marked. `twins` need not be sorted.
+ *  `liveTotal` = live build of that many twins: while some are missing, bars only (scaled so they grow toward their final height);
+ *  once all are in, the marks drop in by CSS and the bars do not replay their grow animation. */
+export function histogramSvg(twins: number[], real: number, liveTotal?: number): string {
   const s = [...twins].sort((a, b) => a - b);
   const n = s.length;
+  const building = liveTotal !== undefined && n < liveTotal;
   const median = s[Math.floor(n / 2)] ?? 0; // same index as runVerdict
   const bar95 = s[Math.max(0, Math.ceil(n * 0.95) - 1)] ?? 0; // PASS needs a return strictly above this twin
   const lo = Math.min(real, s[0] ?? real);
@@ -18,7 +21,8 @@ export function histogramSvg(twins: number[], real: number): string {
   const span = hi - lo || 1;
   const counts = new Array<number>(BINS).fill(0);
   for (const t of s) counts[Math.min(BINS - 1, Math.floor(((t - lo) / span) * BINS))]!++;
-  const max = Math.max(...counts, 1);
+  // While building, the tallest bar's height tracks the share of twins done, so bars grow instead of jumping to full height.
+  const max = Math.max(...counts, 1) * (building ? liveTotal! / Math.max(n, 1) : 1);
   const iw = W - PAD.l - PAD.r;
   const ih = H - PAD.t - PAD.b;
   const base = PAD.t + ih;
@@ -38,11 +42,11 @@ export function histogramSvg(twins: number[], real: number): string {
     const tx = (mx + (end ? -7 : 7)).toFixed(1);
     return [
       `<line class="${cls}" x1="${mx.toFixed(1)}" x2="${mx.toFixed(1)}" y1="${ROW[row]! - 12}" y2="${base}" stroke="${stroke}" ${extra}/>`,
-      `<text x="${tx}" y="${ROW[row]}" text-anchor="${end ? "end" : "start"}" fill="${stroke}">${label}</text>`,
+      `<text class="${cls}-label" x="${tx}" y="${ROW[row]}" text-anchor="${end ? "end" : "start"}" fill="${stroke}">${label}</text>`,
     ];
   };
   // All lines first, then all labels, so a label's background stroke masks lines crossing it.
-  const marks = [
+  const marks = building ? [] : [
     mark(median, 1, "median", `median ${pct(median)}`, "#9095a0", 'stroke-width="1"'),
     mark(bar95, 0, "bar95", `pass line ${pct(bar95)}`, "#d7dae0", 'stroke-width="1" stroke-dasharray="4 4"'),
     mark(real, 2, "real", `your rule ${pct(real)}`, real > bar95 ? "#c6f23f" : "#ff8f87", 'stroke-width="2"'),
@@ -57,8 +61,9 @@ export function histogramSvg(twins: number[], real: number): string {
     .join("");
 
   return (
-    `<figure class="hist"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Histogram of ${n} twin returns: your rule ${pct(real)}, pass line ${pct(bar95)}, median ${pct(median)}">` +
-    `<rect class="pass-zone" x="${x(bar95).toFixed(1)}" y="${ROW[0]! - 12}" width="${(W - PAD.r - x(bar95)).toFixed(1)}" height="${(base - ROW[0]! + 12).toFixed(1)}" fill="#c6f23f" fill-opacity="0.07"/>` +
+    `<figure class="hist${liveTotal === undefined ? "" : " live"}"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Histogram of ${n} twin returns` +
+    (building ? `, still running">` : `: your rule ${pct(real)}, pass line ${pct(bar95)}, median ${pct(median)}">`) +
+    (building ? "" : `<rect class="pass-zone" x="${x(bar95).toFixed(1)}" y="${ROW[0]! - 12}" width="${(W - PAD.r - x(bar95)).toFixed(1)}" height="${(base - ROW[0]! + 12).toFixed(1)}" fill="#c6f23f" fill-opacity="0.07"/>`) +
     `<g class="bars">${bars}</g>` +
     `<line x1="${PAD.l}" x2="${W - PAD.r}" y1="${base}" y2="${base}" stroke="#ffffff33" stroke-width="1"/>` +
     tickText +

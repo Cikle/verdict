@@ -3,7 +3,7 @@ import { runBacktest } from "../src/backtest";
 import { sliceWindow, type Candle } from "../src/data";
 import { ruleHash } from "../src/hash";
 import type { Rule } from "../src/rule";
-import { firstEntryBar, mulberry32, runVerdict, seedFromHash, twinReturn } from "../src/twins";
+import { firstEntryBar, mulberry32, N_TWINS, runVerdict, runVerdictLive, seedFromHash, twinReturn } from "../src/twins";
 import { loadFixture } from "./helpers";
 
 const daily = loadFixture("btcusdt-1d-2022-2024");
@@ -139,6 +139,28 @@ describe("runVerdict", () => {
     const lose: Rule = { ...win, entry: [{ type: "pct_change", n: 1, op: ">", value: 0 }] };
     expect(runVerdict(win, k, "00000001").verdict).toBe("PASS");
     expect(runVerdict(lose, k, "00000001").verdict).toBe("FAIL");
+  });
+});
+
+describe("runVerdictLive", () => {
+  it("returns exactly what runVerdict returns, in batches, for 3 rules", async () => {
+    const rare: Rule = { ...base, entry: [{ type: "pct_change", n: 1, op: ">", value: 12 }] };
+    const hourlyRule: Rule = { ...base, timeframe: "1h", entry: [{ type: "rsi", n: 14, op: "<", value: 45 }], exit: [{ type: "hold_bars", n: 2 }] };
+    for (const [r, k] of [[coinflip, sliceWindow(daily, coinflip.window)], [rare, sliceWindow(daily, rare.window)], [hourlyRule, hourly]] as const) {
+      const hash = await ruleHash(r);
+      const counts: number[] = [];
+      let seen: number[] = [];
+      const live = await runVerdictLive(r, k, hash, (done, n) => { counts.push(n); seen = done.slice(); }, N_TWINS, async (d) => d + 37);
+      const sync = runVerdict(r, k, hash);
+      expect(live.twins).toEqual(sync.twins);
+      expect(live.percentile).toBe(sync.percentile);
+      expect(live.median).toBe(sync.median);
+      expect(live.verdict).toBe(sync.verdict);
+      expect(live.real).toEqual(sync.real);
+      expect(counts[0]).toBe(37);
+      expect(counts.at(-1)).toBe(N_TWINS);
+      expect([...seen].sort((a, b) => a - b)).toEqual(sync.twins); // the last batch shows every twin
+    }
   });
 });
 

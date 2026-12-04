@@ -83,13 +83,19 @@ export interface Verdict {
   seed: number;
 }
 
-export function runVerdict(rule: Rule, k: Candle[], hash: string, nTwins = N_TWINS): Verdict {
+/** The real backtest plus a twin source; runVerdict and runVerdictLive both draw twins from here in order. */
+function setup(rule: Rule, k: Candle[], hash: string) {
   const real = runBacktest(rule, k);
   const seed = seedFromHash(hash);
   const rng = mulberry32(seed);
   const holds = real.trades.map((t) => t.exitIdx - t.entryIdx);
   const first = firstEntryBar(rule);
-  const twins = Array.from({ length: nTwins }, () => twinReturn(k, holds, rule.fee_bps, rng, first)).sort((a, b) => a - b);
+  return { real, seed, nextTwin: () => twinReturn(k, holds, rule.fee_bps, rng, first) };
+}
+
+function judge(real: BacktestResult, drawn: number[], seed: number): Verdict {
+  const nTwins = drawn.length;
+  const twins = [...drawn].sort((a, b) => a - b);
   let beaten = 0;
   for (const t of twins) if (t < real.totalReturn) beaten++; // a tie is not a win
   const percentile = beaten / nTwins;
@@ -103,4 +109,41 @@ export function runVerdict(rule: Rule, k: Candle[], hash: string, nTwins = N_TWI
           ? "FAIL"
           : "INDISTINGUISHABLE FROM LUCK";
   return { verdict, real, twins, percentile, median, seed };
+}
+
+export function runVerdict(rule: Rule, k: Candle[], hash: string, nTwins = N_TWINS): Verdict {
+  const s = setup(rule, k, hash);
+  return judge(s.real, Array.from({ length: nTwins }, s.nextTwin), s.seed);
+}
+
+/** Waits, then says how many twins should be done by now. Must return more than `done` so the run ends. */
+export type Pace = (done: number, total: number) => Promise<number>;
+
+/** Same twins, same order, same Verdict as runVerdict, but drawn in batches; onBatch sees every twin drawn so far (unsorted). */
+export async function runVerdictLive(
+  rule: Rule, k: Candle[], hash: string,
+  onBatch: (doneSoFar: number[], count: number, real: BacktestResult) => void,
+  nTwins = N_TWINS, pace: Pace = framePace(),
+): Promise<Verdict> {
+  const s = setup(rule, k, hash);
+  const drawn: number[] = [];
+  while (drawn.length < nTwins) {
+    const want = Math.min(nTwins, Math.max(drawn.length + 1, await pace(drawn.length, nTwins)));
+    while (drawn.length < want) drawn.push(s.nextTwin());
+    onBatch(drawn, drawn.length, s.real);
+  }
+  return judge(s.real, drawn, s.seed);
+}
+
+/** One batch per animation frame; ease-in-out over `ms`, so the first twins land one by one, then the rest pour in. */
+export function framePace(ms = 2200): Pace {
+  let t0 = 0;
+  return (_done, total) =>
+    new Promise((ok) =>
+      requestAnimationFrame((now) => {
+        t0 ||= now;
+        const t = Math.min(1, (now - t0) / ms);
+        ok(Math.ceil(total * (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2)));
+      }),
+    );
 }

@@ -201,6 +201,21 @@ ul.famous h2 { margin-top: 0; border-top: 0; padding-top: 0; }
 @keyframes grow { from { transform: scaleY(0); } }
 .hist figcaption { margin-top: 10px; font-size: 13px; color: var(--faint); }
 
+/* Live build: bars grow as twins arrive (no per-bar animation), then the pass line and median appear,
+   the rule's own marker drops from the top, and the verdict word lands in the stamp. */
+.tally-n { margin: 0 0 18px; font: 400 clamp(64px, 13vw, 150px)/0.95 var(--display); letter-spacing: -0.012em; font-variant-numeric: tabular-nums lining-nums; }
+.tally-n .of { font: 400 15px/1.4 var(--text); letter-spacing: 0; color: var(--muted); white-space: nowrap; }
+.pace { margin: 0; font-size: 13px; color: var(--faint); max-width: 62ch; }
+.hist.live .bars rect { animation: none; }
+.hist.live .pass-zone, .hist.live .median, .hist.live .bar95, .hist.live .median-label, .hist.live .bar95-label { animation: appear 0.25s ease-out both; }
+.hist.live .real { transform-box: fill-box; transform-origin: 50% 0; animation: drop 0.4s 0.25s cubic-bezier(0.55, 0, 0.25, 1) both; }
+.hist.live .real-label { animation: appear 0.2s 0.6s ease-out both; }
+.stamp.reveal .verdict { transform-origin: 0 100%; animation: land 0.4s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.stamp.reveal .explain { animation: appear 0.3s 0.2s ease-out both; }
+@keyframes drop { from { transform: scaleY(0); } }
+@keyframes appear { from { opacity: 0; } }
+@keyframes land { from { opacity: 0; transform: scale(0.96); } } /* grows into place, never past the column */
+
 /* Tables */
 .err { margin: 12px 0 0; padding: 12px 16px 12px 32px; color: var(--bad); border: 1px solid #ff8f8740; border-radius: 6px; }
 table { width: 100%; border-collapse: collapse; margin: 16px 0; }
@@ -220,7 +235,7 @@ table.list thead th:last-child { text-align: right; padding-right: 0; }
 .sk { display: inline-block; height: 10px; width: 70%; border-radius: 3px; background: #ffffff0d; vertical-align: middle; }
 
 @media (prefers-reduced-motion: reduce) {
-  .hist .bars rect { animation: none; }
+  .hist .bars rect, .hist.live *, .stamp.reveal * { animation: none; }
   button { transition: none; }
 }
 @media (max-width: 640px) {

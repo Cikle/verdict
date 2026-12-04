@@ -6,14 +6,12 @@ import { BAR_MS, fetchCandles, fromFixture, sliceWindow, type Candle } from "./d
 import { buildRow, covers, nextWindow, robustChecks, SUMMARY_NOTE, summary, type Row } from "./robust";
 import { describe } from "./describe";
 import { EXAMPLES } from "./examples";
-import { explain } from "./explain";
-import { errorList, esc, hashChip, pc, table, verdictHtml, verdictTag } from "./format";
+import { errorList, esc, hashChip, pc, table, verdictTag } from "./format";
 import { ruleHash } from "./hash";
-import { histogramSvg } from "./histogram";
 import type { IdeaResponse, QA } from "./idea";
+import { animateVerdict } from "./live";
 import type { Block, Rule, Timeframe } from "./rule";
 import { luckHtml, recordTested, resetTested } from "./luck";
-import { runVerdict } from "./twins";
 import { validateRule } from "./validate";
 
 // Saved samples load on first use, so they stay out of the main bundle.
@@ -105,19 +103,21 @@ async function run() {
     return;
   }
   const rule = v.rule;
-  const btn = $<HTMLButtonElement>("run");
-  btn.disabled = true;
-  out.innerHTML = `<p class="loading">${saved ? "Running 1,000 twins..." : "Downloading candles and running 1,000 twins..."}</p>`;
+  const btns = [$<HTMLButtonElement>("run"), $<HTMLButtonElement>("try")]; // one run at a time, so two builds never share #out
+  for (const b of btns) b.disabled = true;
+  out.innerHTML = `<p class="loading">${saved ? "Loading candles..." : "Downloading candles..."}</p>`;
+  show(out);
   try {
     const candles = sliceWindow(await candlesFor(rule), rule.window);
     if (candles.length < 2) throw new Error("No candles inside the rule's window.");
     const hash = await ruleHash(rule);
-    const r = runVerdict(rule, candles, hash);
-    out.innerHTML =
-      `<div class="result">` +
-      verdictHtml(r.verdict, explain(r.verdict, r.percentile, r.real.nTrades, r.twins.length)) +
-      luckHtml(r.percentile, recordTested(hash), r.verdict) +
-      histogramSvg(r.twins, r.real.totalReturn) +
+    out.innerHTML = `<div class="result"></div>`;
+    const res = out.firstElementChild as HTMLElement;
+    const building = animateVerdict(res, rule, candles, hash, (r) => luckHtml(r.percentile, recordTested(hash), r.verdict));
+    show(out); // again: the stamp and chart now exist, so the page is tall enough to bring them to the top
+    const r = await building;
+    res.insertAdjacentHTML(
+      "beforeend",
       `<div class="facts">` +
       table([
         ["Rule return", pc(r.real.totalReturn)],
@@ -128,7 +128,8 @@ async function run() {
       ]) +
       `<div class="about"><p class="sentence">${esc(describe(rule))}</p>` +
       `<p>Rule hash ${hashChip(hash, `#/v/${hash}`)}</p><p class="muted">Tested here, not registered anywhere.</p></div>` +
-      `</div><div class="robust-box"><button id="robust" type="button">Check robustness</button><div id="robust-out" aria-live="polite"></div></div></div>`;
+      `</div><div class="robust-box"><button id="robust" type="button">Check robustness</button><div id="robust-out" aria-live="polite"></div></div>`,
+    );
     const rb = $<HTMLButtonElement>("robust");
     rb.addEventListener("click", () => void checkRobustness(rule, $("robust-out"), rb));
   } catch (e) {
@@ -138,9 +139,8 @@ async function run() {
       resetTested();
       $("luck-reset").closest(".luck")!.innerHTML = `<p class="muted">Count reset. Run a rule to start again.</p>`;
     });
-    btn.disabled = false;
+    for (const b of btns) b.disabled = false;
   }
-  show(out);
 }
 
 // AI helper state: the idea, the questions it asked, and the answers so far.
