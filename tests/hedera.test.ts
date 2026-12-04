@@ -4,6 +4,7 @@ import { EXAMPLES } from "../src/examples";
 import { checkOnChain, consensusToIso, decodeMessage, encodeMessage, forwardCheck, registerCheck, type HederaInfo } from "../src/hedera";
 import { loadRegistry, type RegistryEntry } from "../src/registry";
 import { validateRule } from "../src/validate";
+import { forwardProgressText } from "../src/explain";
 import { pendingHtml } from "../src/view-verdict";
 
 const HASH = "a".repeat(64);
@@ -96,8 +97,11 @@ describe("pendingHtml", () => {
   const r = validateRule({ ...EXAMPLES.btc1d, window: { start: "2026-12-05T00:00:00Z", end: "2027-01-01T00:00:00Z" } });
   if (!r.ok) throw new Error("bad test rule");
   const e: RegistryEntry = { name: "r", hash: HASH, registered_at: "2026-12-04T10:00:00.000Z", hedera, rule: r.rule };
-  it("says running before the window ends", () => {
-    expect(pendingHtml(e, Date.parse("2026-12-10T00:00:00Z"))).toMatch(/check back later/);
+  it("shows trade progress before the window ends", () => {
+    expect(pendingHtml(e, Date.parse("2026-12-10T00:00:00Z"), 2)).toContain("Forward test: 2 of 5 trades so far (needs 5), since 2026-12-04");
+  });
+  it("forwardProgressText", () => {
+    expect(forwardProgressText(0, "2026-12-04T10:00:00.000Z")).toBe("Forward test: 0 of 5 trades so far (needs 5), since 2026-12-04");
   });
   it("says NOT ENOUGH TRADES after the window ends", () => {
     expect(pendingHtml(e, Date.parse("2027-01-02T00:00:00Z"))).toMatch(/NOT ENOUGH TRADES/);

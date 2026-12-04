@@ -28,7 +28,8 @@ import { MIRROR } from "../src/hedera";
 import { loadRegistry } from "../src/registry";
 import type { Rule } from "../src/rule";
 import { runVerdict } from "../src/twins";
-import { forwardResult } from "../src/view-verdict";
+import { forwardProgressText } from "../src/explain";
+import { forwardResult, forwardTrades } from "../src/view-verdict";
 import { readEnv } from "./env";
 import { updateAgentRecords } from "./ens-write";
 import { ETHERSCAN, rawKey } from "./evm";
@@ -166,12 +167,16 @@ interface Target {
   hedera?: unknown;
 }
 
-async function verdictOf(t: Target, now: number): Promise<Pick<Facts, "verdict" | "percentile" | "trades" | "note">> {
+async function verdictOf(t: Target, now: number): Promise<Pick<Facts, "verdict" | "percentile" | "trades" | "note"> & { fwd?: string }> {
   if (t.hedera) {
-    const r = await forwardResult({ name: t.name, hash: t.hash, rule: t.rule, registered_at: t.registered_at ?? null }, now);
-    return r
-      ? { verdict: r.verdict, percentile: r.percentile, trades: r.trades, note: "forward test" }
-      : { verdict: "NOT ENOUGH TRADES", percentile: 0, trades: 0, note: `forward test running since ${t.registered_at?.slice(0, 10)}` };
+    const e = { name: t.name, hash: t.hash, rule: t.rule, registered_at: t.registered_at ?? null };
+    const r = await forwardResult(e, now);
+    if (r) return { verdict: r.verdict, percentile: r.percentile, trades: r.trades, note: "forward test" };
+    const trades = await forwardTrades(e, now);
+    const fwd = now <= Date.parse(t.rule.window.end)
+      ? forwardProgressText(trades, t.registered_at ?? "")
+      : `Forward window closed ${t.rule.window.end.slice(0, 10)} with ${trades} trades (needs 5)`;
+    return { verdict: "NOT ENOUGH TRADES", percentile: 0, trades, note: fwd, fwd };
   }
   const { start, end } = t.rule.window;
   const k = sliceWindow(await fetchCandles(t.rule.asset, t.rule.timeframe, Date.parse(start), Date.parse(end)), t.rule.window);
@@ -210,7 +215,7 @@ async function run() {
 
   for (const t of targets) {
     const at = t.demo && demoAt !== null ? new Date(demoAt).toISOString() : undefined;
-    const v = await verdictOf(t, now);
+    const { fwd, ...v } = await verdictOf(t, now);
     const f: Facts = {
       name: t.name,
       hash: t.hash,
@@ -223,7 +228,7 @@ async function run() {
       spent_today_hbar: spent,
     };
     const d = await decide(f);
-    const entry: LogEntry = { v: 1, rule: t.hash, name: t.name.slice(0, 60), verdict: f.verdict, pct: f.percentile, signal: f.signal, action: d.action, size: d.size, reason: d.reason, ...(d.guard ? { guard: d.guard } : {}), ...(t.demo ? { demo: true } : {}), ...(at ? { at } : {}) };
+    const entry: LogEntry = { v: 1, rule: t.hash, name: t.name.slice(0, 60), verdict: f.verdict, pct: f.percentile, signal: f.signal, action: d.action, size: d.size, reason: d.reason, ...(fwd ? { fwd } : {}), ...(d.guard ? { guard: d.guard } : {}), ...(t.demo ? { demo: true } : {}), ...(at ? { at } : {}) };
     if (d.action !== "hold" && !dry) {
       try {
         // Check the message fits before any money moves (worst-case tx and amt), so the post after the swap can't fail on size.
