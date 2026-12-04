@@ -160,10 +160,12 @@ select:focus-visible, textarea:focus-visible, input:focus-visible { outline-offs
   padding: 3px 7px;
   border: 1px solid var(--line-2);
   border-radius: 4px;
-  animation: none;
-  background-position: 100% 0, 0 0;
-  filter: none;
 }
+/* Small labels stay flat: the liquid SVG over a 20px box vanishes on the dark background. */
+.vtag.chrome { background: none; color: #eef1f5; }
+.vtag.v-pass { color: #b2dcc2; }
+.vtag.v-fail { color: #e6b5b0; }
+.vtag.v-none { color: #c4c7cc; }
 .tag { font: 500 13px var(--text); border: 1px solid var(--line-2); border-radius: 4px; padding: 1px 6px; color: var(--muted); vertical-align: middle; }
 h1 .tag { position: relative; top: -0.4em; }
 
@@ -201,7 +203,7 @@ table.list thead th:last-child { text-align: right; padding-right: 0; }
 .sk { display: inline-block; height: 10px; width: 70%; border-radius: 3px; background: #ffffff0d; vertical-align: middle; }
 
 @media (prefers-reduced-motion: reduce) {
-  .chrome, .hist .bars rect { animation: none; }
+  .hist .bars rect { animation: none; }
   button { transition: none; }
 }
 @media (max-width: 640px) {
