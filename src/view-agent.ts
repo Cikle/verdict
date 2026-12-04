@@ -1,4 +1,4 @@
-import { DEMO, MAX_DAY_HBAR, MAX_TRADE_HBAR, RESERVE_HBAR, fetchLog, fetchTrades, guard, guardSteps, liveSignal, readDecide, type DecideResponse, type Decision, type Facts, type Logged, type Signal } from "./agent";
+import { DEMO, MAX_DAY_HBAR, MAX_TRADE_HBAR, RESERVE_HBAR, approvalsOf, fetchLog, fetchTopic, fetchTrades, guard, guardSteps, liveSignal, readDecide, type ApprovalRow, type DecideResponse, type Decision, type Facts, type Logged, type Signal } from "./agent";
 import { BAR_MS, fetchCandles, sliceWindow, type Candle } from "./data";
 import { esc, hashChip, pc, verdictTag } from "./format";
 import { ruleHash } from "./hash";
@@ -83,6 +83,30 @@ export function tradesTable(trades: Logged[], topic: string): string {
   return `<table class="list"><thead><tr><th>Time</th><th>Rule</th><th>Trade</th><th>Guardrail</th><th>Swap</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
+const ageText = (ms: number) => {
+  const min = Math.max(0, Math.floor(ms / 60000));
+  return min < 1 ? "under a minute" : min < 60 ? `${min} min` : `${Math.floor(min / 60)} h`;
+};
+
+/** Large orders the agent holds for the owner: id, rule, size, age and status. Newest five. */
+export function approvalsBlock(rows: ApprovalRow[], now: number): string {
+  if (rows.length === 0) return "<p>No large orders waiting. A buy above " + MAX_TRADE_HBAR + " HBAR would appear here until the owner approves it.</p>";
+  const body = rows
+    .slice(0, 5)
+    .map(
+      (r) =>
+        `<tr>` +
+        `<td data-label="Request" class="n"><code>${esc(r.id)}</code></td>` +
+        `<td data-label="Rule">${esc(r.name)}<br>${hashChip(r.rule)}</td>` +
+        `<td data-label="Size" class="n">${r.size} HBAR</td>` +
+        `<td data-label="Age" class="n">${esc(ageText(now - r.at))}</td>` +
+        `<td data-label="Status"><strong>${esc(r.status)}</strong>${r.status === "pending" ? `<br><span class="muted">Owner runs <code>npm run approve -- ${esc(r.id)}</code></span>` : ""}</td>` +
+        `</tr>`,
+    )
+    .join("");
+  return `<table class="list"><thead><tr><th>Request</th><th>Rule</th><th>Size</th><th>Age</th><th>Status</th></tr></thead><tbody>${body}</tbody></table>`;
+}
+
 /** "Latest decision 12 min ago" from a consensus timestamp. */
 export function freshness(ts: string, now: number): string {
   const min = Math.max(0, Math.floor((now - Date.parse(consensusToIso(ts))) / 60000));
@@ -153,7 +177,7 @@ async function readSignal(t: Target, k: Candle[], now: number): Promise<{ signal
 }
 
 const guardItems = (raw: unknown, f: Facts, d: Decision) =>
-  guardSteps(raw, f).map((s) => `<li>${esc(s.label)}: <span class="st${s.ok ? "" : " no"}">${s.ok ? "ok" : d.action === "buy" ? "cut" : "blocked"}</span></li>`);
+  guardSteps(raw, f).map((s) => `<li>${esc(s.label)}: <span class="st${s.ok ? "" : " no"}">${s.ok ? "ok" : (s.no ?? (d.action === "buy" ? "cut" : "blocked"))}</span></li>`);
 const guardList = (raw: unknown, f: Facts, d: Decision) => `<ul>${guardItems(raw, f, d).join("")}</ul>`;
 
 const wait = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
@@ -161,7 +185,7 @@ const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 const secs = (t0: number) => `${((performance.now() - t0) / 1000).toFixed(1)} s`;
 
 const decisionLine = (d: Decision) =>
-  `<p class="final"><strong>${d.action === "buy" ? `Would buy ${d.size} HBAR` : d.action === "sell" ? "Would sell the whole position" : "Holds"}</strong></p>` +
+  `<p class="final"><strong>${d.action === "buy" ? `Would buy ${d.size} HBAR` : d.action === "sell" ? "Would sell the whole position" : d.approval ? `Holds: ${d.approval.size} HBAR waits for approval` : "Holds"}</strong></p>` +
   (d.guard ? `<p class="muted">Guardrail: ${esc(d.guard)}</p>` : "");
 
 let lastFacts: Facts | null = null;
@@ -328,11 +352,13 @@ export async function renderAgent(app: HTMLElement) {
   app.innerHTML =
     `<h1>Agent</h1>` +
     `<p class="lead">The Verdict agent trades only rules that earned a PASS. Every run it recomputes each rule's verdict, reads its signal on live Binance candles, and asks Claude what to do. ` +
-    `Code then enforces the limits: only PASS rules may buy, at most ${MAX_TRADE_HBAR} HBAR per trade and ${MAX_DAY_HBAR} HBAR per day, ${RESERVE_HBAR} HBAR always kept. ` +
+    `Code then enforces the limits: only PASS rules may buy, at most ${MAX_TRADE_HBAR} HBAR per trade (a larger buy waits for the owner's approval) and ${MAX_DAY_HBAR} HBAR per day, ${RESERVE_HBAR} HBAR always kept. ` +
     `It swaps on SaucerSwap (Hedera testnet) and posts every decision to a Hedera topic. The decision log below is read live from that topic.</p>` +
     `<section class="live"><h2>Run the agent now</h2><p class="lead">Pick a rule and watch each step the agent takes, from the candles to Claude's answer and the guardrails in code.</p>` +
     `<div id="run-box"><p class="loading">Loading the rules...</p></div></section>` +
     `<div id="agent-ens" aria-live="polite"></div>` +
+    `<h2>Waiting for approval</h2>` +
+    `<div id="approvals" aria-live="polite"><p class="loading">Looking for large orders on Hedera...</p></div>` +
     `<h2>Trades</h2>` +
     `<div id="trades" aria-live="polite"><p class="loading">Looking for the agent's trades on Hedera...</p></div>` +
     `<h2>Decision log</h2>` +
@@ -349,6 +375,14 @@ export async function renderAgent(app: HTMLElement) {
     if (!TOPIC_RE.test(topic)) throw new Error("The agent has no topic yet.");
     // Trades load on their own: an error here shows in its block and the log still renders.
     tradesStarted = true;
+    const abox = document.getElementById("approvals")!;
+    void fetchTopic(topic, false, fetch, 100)
+      .then((r) => {
+        if (abox.isConnected) abox.innerHTML = approvalsBlock(approvalsOf(r.log, r.approvals, Date.now()), Date.now());
+      })
+      .catch((e: Error) => {
+        if (abox.isConnected) abox.innerHTML = `<ul class="err"><li>Could not load the large orders. ${esc(e.message)}</li></ul>`;
+      });
     void (tradesCache[topic] ??= fetchTrades(topic))
       .then((r) => {
         if (!tbox.isConnected) return;
@@ -366,7 +400,10 @@ export async function renderAgent(app: HTMLElement) {
       logTable(list, topic);
   } catch (e) {
     box.innerHTML = `<ul class="err"><li>${esc((e as Error).message)}</li></ul>`;
-    if (!tradesStarted) tbox.innerHTML = ""; // a log error must not wipe trades that loaded on their own
+    if (!tradesStarted) {
+      tbox.innerHTML = "";
+      document.getElementById("approvals")!.innerHTML = "";
+    } // a log error must not wipe trades that loaded on their own
   }
 }
 

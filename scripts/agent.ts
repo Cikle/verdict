@@ -22,7 +22,7 @@ import {
   TopicMessageSubmitTransaction,
   type TransactionId,
 } from "@hashgraph/sdk";
-import { AGENT_PROMPT, DECISION_SCHEMA, DEMO, decisionText, encodeLog, factsMessage, fetchLog, guard, liveSignal, positionOf, spentSince, type Decision, type Facts, type LogEntry } from "../src/agent";
+import { AGENT_PROMPT, DECISION_SCHEMA, DEMO, approvalsOf, decisionText, encodeLog, executeApproved, factsMessage, fetchTopic, guard, liveSignal, positionOf, spentSince, type Decision, type Facts, type LogEntry } from "../src/agent";
 import { BAR_MS, fetchCandles, sliceWindow } from "../src/data";
 import { ruleHash } from "../src/hash";
 import { MIRROR } from "../src/hedera";
@@ -144,7 +144,7 @@ async function swap(d: Decision, associated: boolean): Promise<{ tx: string; amt
   }
 }
 
-async function decide(f: Facts): Promise<Decision> {
+async function decide(f: Facts, now: number): Promise<Decision> {
   try {
     const msg = await claude.messages.create({
       model: "claude-sonnet-5-5",
@@ -154,9 +154,9 @@ async function decide(f: Facts): Promise<Decision> {
       messages: [{ role: "user", content: factsMessage(f) }],
     });
     const text = msg.content.find((b) => b.type === "text");
-    return guard(text && text.type === "text" ? JSON.parse(text.text) : null, f);
+    return guard(text && text.type === "text" ? JSON.parse(text.text) : null, f, now);
   } catch (e) {
-    return { ...guard(null, f), guard: `model call failed (${(e as Error).message.slice(0, 80)})` };
+    return { ...guard(null, f, now), guard: `model call failed (${(e as Error).message.slice(0, 80)})` };
   }
 }
 
@@ -229,7 +229,19 @@ async function run() {
   if (demo) targets.push({ ...DEMO, hash: await ruleHash(DEMO.rule), demo: true });
 
   const topic = await topicId();
-  const log = topic ? await fetchLog(topic, true) : []; // a failed read stops the run: the limits need the log
+  const { log, approvals } = topic ? await fetchTopic(topic, true) : { log: [], approvals: [] }; // a failed read stops the run: the limits need the log
+  const requests = approvalsOf(log, approvals, now);
+  // Close requests that ran out their 24 h, once each.
+  for (const r of requests) {
+    if (r.status !== "expired" || r.closed || dry || !topic) continue;
+    const x: LogEntry = { v: 1, rule: r.rule, name: r.name, verdict: r.ref.verdict, pct: r.ref.pct, signal: r.ref.signal, action: "hold", size: 0, reason: `Large order ${r.id} (${r.size} HBAR) ${r.approved ? "was approved but could not run within the limits before it expired" : "expired without approval"}.`, ref: r.id, expired: true, ...(r.ref.demo ? { demo: true } : {}) };
+    try {
+      await (await new TopicMessageSubmitTransaction().setTopicId(topic).setMessage(encodeLog(x)).execute(client)).getReceipt(client);
+      console.log(`${r.rule.slice(0, 8)} large order ${r.id} expired, logged`);
+    } catch (e) {
+      console.error(`could not log the expiry of ${r.id}: ${(e as Error).message.slice(0, 120)}`); // retried next run
+    }
+  }
   let spent = spentSince(log, now - (now % 86_400_000));
   let acct = await account();
   let last: Record<string, string> | null = null; // the last logged decision, written to ENS once at the end
@@ -248,8 +260,14 @@ async function run() {
       balance_hbar: acct.hbar,
       spent_today_hbar: spent,
     };
-    const d = await decide(f);
-    const entry: LogEntry = { v: 1, rule: t.hash, name: t.name.slice(0, 60), verdict: f.verdict, pct: f.percentile, signal: f.signal, action: d.action, size: d.size, reason: d.reason, ...(fwd ? { fwd } : {}), ...(d.guard ? { guard: d.guard } : {}), ...(t.demo ? { demo: true } : {}), ...(at ? { at } : {}) };
+    const open = requests.filter((r) => r.rule === t.hash);
+    const approved = open.find((r) => r.status === "approved");
+    if (!approved && open.some((r) => r.status === "pending")) {
+      console.log(`${t.hash.slice(0, 8)} large order ${open.find((r) => r.status === "pending")!.id} waits for approval, no new decision`);
+      continue; // one open request per rule: no hourly repeats while the owner has not answered
+    }
+    const d = approved ? executeApproved(approved, f) : await decide(f, now);
+    const entry: LogEntry = { v: 1, rule: t.hash, name: t.name.slice(0, 60), verdict: f.verdict, pct: f.percentile, signal: f.signal, action: d.action, size: d.size, reason: d.reason, ...(fwd ? { fwd } : {}), ...(d.guard ? { guard: d.guard } : {}), ...(d.approval ? { approval: d.approval } : {}), ...(d.ref ? { ref: d.ref } : {}), ...(t.demo ? { demo: true } : {}), ...(at ? { at } : {}) };
     if (d.action !== "hold" && !dry) {
       try {
         // Check the message fits before any money moves (worst-case tx and amt), so the post after the swap can't fail on size.

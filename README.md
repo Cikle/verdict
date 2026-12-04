@@ -219,12 +219,14 @@ Once an hour, for each rule, in this order:
 4. **Act.** A buy or sell becomes a SaucerSwap V1 swap: [`swap()`](scripts/agent.ts#L109) calls `swapExactETHForTokens` ([L116](scripts/agent.ts#L116)) or `swapExactTokensForETH` ([L131](scripts/agent.ts#L131)) after a router quote ([`quote()`](scripts/agent.ts#L87)).
 5. **Record.** Every decision, holds included, is one message on the HCS topic ([`TopicMessageSubmitTransaction`, scripts/agent.ts#L248](scripts/agent.ts#L248)), then the page reads it back from the mirror node. `#/agent` lists every executed trade above the log, with the swap transaction on HashScan, so a hold-only stretch never hides them.
 
+A buy above 5 HBAR is not cut to the cap: `guard()` turns it into a hold with a pending request id, logged to the topic and listed under "Waiting for approval" on `#/agent`. The owner runs `npm run approve -- <id>`, which posts `{"v":1,"approve":"<id>"}` to the topic with the agent's key (the topic's submit key, so nobody else can); the next run re-checks the verdict, position, day limit and reserve, buys at most the approved size and logs the tx with the request id. A request expires after 24 hours.
+
 The spend limits are constants in code, not in the prompt: [`MAX_TRADE_HBAR = 5`](src/agent.ts#L11), [`MAX_DAY_HBAR = 15`](src/agent.ts#L12), [`MIN_TRADE_HBAR = 0.5`](src/agent.ts#L13), [`RESERVE_HBAR = 20`](src/agent.ts#L14).
 
 ### Guardrails (in code, not in the prompt)
 
 - Only a PASS rule with an entry signal and no open position may buy.
-- At most 5 HBAR per trade and 15 HBAR per UTC day, counted from the public decision log; 20 HBAR always stay in the account. Larger sizes are cut, and the cut is logged.
+- At most 5 HBAR per trade and 15 HBAR per UTC day, counted from the public decision log; 20 HBAR always stay in the account. A buy above 5 HBAR waits for the owner's approval; the day and reserve limits still cut an approved order.
 - A sell is allowed only when the rule holds a position, and sells all of it.
 - Anything else (an unknown action, a size that is not a number, a failed model call) becomes hold, with the reason logged as `guard`.
 - Swaps use a router quote with 5% slippage protection; if the router gives no quote, the swap is not sent.
