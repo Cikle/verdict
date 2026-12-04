@@ -9,7 +9,7 @@ describe("histogramSvg", () => {
     expect(svg).toContain("your rule +100%");
   });
 
-  it("marks the 95% bar and the median at the same twins runVerdict uses", () => {
+  it("marks the pass line and the median at the same twins runVerdict uses", () => {
     const twins = Array.from({ length: 1000 }, (_, i) => i / 1000); // unsorted order does not matter
     const svg = histogramSvg(twins.reverse(), 0.5);
     expect(svg).toContain("pass line +95%"); // twin #950 of 1000 (index 949)
