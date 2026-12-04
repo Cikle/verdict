@@ -17,31 +17,35 @@ export type IdeaResponse =
   | { ok: true; questions: string[]; rule: Rule; note: string }
   | { ok: false; error: string };
 
-const n = { type: "integer" };
-const op = { type: "string", enum: ["<", ">"] };
-const block = (type: string, props: Record<string, object>) => ({
-  type: "object",
-  properties: { type: { type: "string", enum: [type] }, ...props },
-  required: ["type", ...Object.keys(props)],
-  additionalProperties: false,
-});
-const ENTRY_BLOCKS = [
-  block("price_vs_sma", { n, side: { type: "string", enum: ["above", "below"] } }),
-  block("rsi", { n, op, value: { type: "number" } }),
-  block("breakout", { n, dir: { type: "string", enum: ["high", "low"] } }),
-  block("pct_change", { n, op, value: { type: "number" } }),
-  block("ema_cross", { fast: n, slow: n, dir: { type: "string", enum: ["up", "down"] } }),
-  block("macd", { fast: n, slow: n, signal: n, op: { type: "string", enum: ["above", "below"] } }),
-  block("bollinger", { n, k: { type: "number" }, side: { type: "string", enum: ["below_lower", "above_upper"] } }),
-  block("volume_spike", { n, mult: { type: "number" } }),
-];
 const orNull = (t: string) => ({ anyOf: [{ type: t }, { type: "null" }] });
+const str = (...e: string[]) => ({ type: "string", enum: e });
+// One flat block shape for every block type, fields optional: eight block schemas under anyOf made the compiled grammar
+// too large for the API, and nullable fields hit its union-type limit. validateRule checks each block's fields.
+const BLOCK = {
+  type: "object",
+  properties: {
+    type: str("price_vs_sma", "rsi", "breakout", "pct_change", "ema_cross", "macd", "bollinger", "volume_spike", "hold_bars"),
+    n: { type: "integer" },
+    fast: { type: "integer" },
+    slow: { type: "integer" },
+    signal: { type: "integer" },
+    side: str("above", "below", "below_lower", "above_upper"),
+    op: str("<", ">", "above", "below"),
+    dir: str("high", "low", "up", "down"),
+    value: { type: "number" },
+    k: { type: "number" },
+    mult: { type: "number" },
+  },
+  required: ["type"],
+  additionalProperties: false,
+};
 /** Optional rule fields the model may send as null; toResponse drops them. */
 const OPTIONAL = ["max_hold_bars", "stop_loss_pct", "take_profit_pct", "trailing_stop_pct"];
 
 /** JSON schema the model must answer in: a draft rule always, plus questions when the idea is unclear. */
 export const ANSWER_SCHEMA = {
   type: "object",
+  $defs: { block: BLOCK },
   properties: {
     questions: { type: "array", items: { type: "string" } },
     note: { type: "string" },
@@ -58,9 +62,9 @@ export const ANSWER_SCHEMA = {
           additionalProperties: false,
         },
         fee_bps: { type: "number" },
-        entry: { type: "array", items: { anyOf: ENTRY_BLOCKS } },
-        entry_any: { type: "array", items: { anyOf: ENTRY_BLOCKS } },
-        exit: { type: "array", items: { anyOf: [...ENTRY_BLOCKS, block("hold_bars", { n })] } },
+        entry: { type: "array", items: { $ref: "#/$defs/block" } },
+        entry_any: { type: "array", items: { $ref: "#/$defs/block" } },
+        exit: { type: "array", items: { $ref: "#/$defs/block" } },
         max_hold_bars: orNull("integer"),
         stop_loss_pct: orNull("number"),
         take_profit_pct: orNull("number"),
@@ -128,8 +132,12 @@ export function toResponse(json: unknown): IdeaResponse {
   const o = json as { questions?: unknown; note?: unknown; rule?: Record<string, unknown> } | null;
   if (!o || typeof o.rule !== "object" || o.rule === null) return { ok: false, error: "The helper returned no rule. Try again." };
   // The schema makes every optional field required, so "not set" arrives as null (or an empty entry_any).
+  // Blocks share one flat shape; unused fields are normally left out, but drop any that come back as null.
+  const clean = (v: unknown) => (Array.isArray(v) ? v.map((b) => (b && typeof b === "object" ? Object.fromEntries(Object.entries(b).filter(([, x]) => x !== null)) : b)) : v);
   const rule = Object.fromEntries(
-    Object.entries(o.rule).filter(([key, val]) => !(OPTIONAL.includes(key) && val === null) && !(key === "entry_any" && Array.isArray(val) && val.length === 0)),
+    Object.entries(o.rule)
+      .filter(([key, val]) => !(OPTIONAL.includes(key) && val === null) && !(key === "entry_any" && Array.isArray(val) && val.length === 0))
+      .map(([key, val]) => [key, ["entry", "entry_any", "exit"].includes(key) ? clean(val) : val]),
   );
   const v = validateRule(rule);
   if (!v.ok) return { ok: false, error: `The helper's rule did not pass the checks: ${v.errors.join("; ")}` };

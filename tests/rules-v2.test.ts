@@ -224,7 +224,8 @@ describe("builder and idea drafting", () => {
   it("the drafting schema offers the new blocks and fields, and nulls are dropped", () => {
     const props = ANSWER_SCHEMA.properties.rule.properties as Record<string, unknown>;
     for (const f of ["entry_any", "stop_loss_pct", "take_profit_pct", "trailing_stop_pct"]) expect(props).toHaveProperty(f);
-    expect(JSON.stringify(props.entry)).toContain("volume_spike");
+    expect(JSON.stringify(props.entry)).toContain("#/$defs/block");
+    expect(JSON.stringify(ANSWER_SCHEMA.$defs.block)).toContain("volume_spike");
     const r = toResponse({
       questions: [], note: "",
       rule: { ...base, entry: [UP], entry_any: [], exit: [], max_hold_bars: null, stop_loss_pct: 5, take_profit_pct: null, trailing_stop_pct: null },
