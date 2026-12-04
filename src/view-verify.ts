@@ -1,7 +1,7 @@
 import { fetchLog, type Logged } from "./agent";
 import { AGENT_KEYS, AGENT_NAME, RULE_KEYS, ruleName } from "./ens";
 import { esc } from "./format";
-import { consensusToIso, TOPIC_RE } from "./hedera";
+import { consensusToIso, MIRROR, TOPIC_RE } from "./hedera";
 import { erc8004Url, ETHERSCAN, fillAgentEns, fillEns, GATE } from "./onchain";
 
 const link = (href: string, text: string) => `<a href="${esc(href)}" target="_blank" rel="noopener">${esc(text)}</a>`;
@@ -22,9 +22,11 @@ const CLAIMS: { id: string; claim: string }[] = [
   { id: "rules", claim: "Rules are registered on Hedera before they are tested." },
   { id: "post", claim: "The agent posts every decision to Hedera." },
   { id: "swap", claim: "The agent swapped on SaucerSwap." },
+  { id: "critic", claim: "A second agent reviews every decision on Hedera." },
   { id: "agent-ens", claim: "The agent has an ENS name with live records." },
   { id: "rule-ens", claim: "Rules get ENS names." },
   { id: "erc", claim: "The agent has an ERC-8004 identity." },
+  { id: "link", claim: "Its Hedera account points to that identity." },
   { id: "gate", claim: "A Uniswap v4 hook refuses FAIL rules on-chain." },
 ];
 
@@ -79,6 +81,15 @@ export async function renderVerify(app: HTMLElement) {
     })(),
   );
 
+  // The critic topic and the agent's account memo, both from agent.json and the mirror node.
+  const agentCfg = fetch("./agent.json").then((r) => r.json() as Promise<{ critic_topic_id?: string; account_id?: string }>);
+  tasks.push(
+    (async () => {
+      const c = (await agentCfg.catch(() => ({}) as { critic_topic_id?: string })).critic_topic_id ?? "";
+      put("critic", TOPIC_RE.test(c) ? link(`https://hashscan.io/testnet/topic/${c}`, `Critic topic ${c} on HashScan: concur or veto per decision`) : fail("the critic topic"));
+    })(),
+  );
+
   tasks.push(
     (async () => {
       let agentId = "";
@@ -89,6 +100,19 @@ export async function renderVerify(app: HTMLElement) {
       }
       const ok = /^\d+$/.test(agentId);
       put("erc", ok ? link(erc8004Url(agentId), `Agent id ${agentId} on Etherscan`) : fail("the agent id"));
+      try {
+        const acct = (await agentCfg).account_id ?? "";
+        if (!ok || !TOPIC_RE.test(acct)) throw new Error();
+        const memo = ((await (await fetch(`${MIRROR}/api/v1/accounts/${acct}`)).json()) as { memo?: string }).memo ?? "";
+        put(
+          "link",
+          memo.endsWith(`#${agentId}`) && memo.startsWith("erc8004:")
+            ? `${link(`https://hashscan.io/testnet/account/${acct}`, `Account ${acct}`)} memo: <code>${esc(memo)}</code>`
+            : `<span class="muted">Account ${esc(acct)} has no ERC-8004 memo yet.</span>`,
+        );
+      } catch {
+        put("link", fail("the agent's Hedera account"));
+      }
       if (agentEns.isConnected) await fillAgentEns(agentEns, AGENT_NAME, AGENT_KEYS, ok ? agentId : "", undefined, "");
     })(),
   );

@@ -1,5 +1,6 @@
 {
   "network": "testnet",
   "topic_id": "0.0.11726110",
-  "critic_topic_id": "0.0.11735621"
+  "critic_topic_id": "0.0.11735621",
+  "account_id": "0.0.11702593"
 }

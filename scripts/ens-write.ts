@@ -205,8 +205,9 @@ export const AGENT_CONTEXT =
   `Rules it may trade are listed as r-<hash>.${ENS_PARENT}; each carries verdict.rule, verdict.result and verdict.hedera. ` +
   "Its latest decision is in the text record agent.decision (written by the agent's own key), the HCS reference in agent.hcs.";
 
-/** ERC-8004 registration file (data: URI). */
+/** ERC-8004 registration file (data: URI). Lists the agent's Hedera account (CAIP-10) and its two HCS topics from public/agent.json. */
 export function registrationUri(agentId?: string): string {
+  const h = JSON.parse(readFileSync("public/agent.json", "utf8")) as { account_id?: string; topic_id?: string; critic_topic_id?: string };
   const file = {
     type: "https://eips.ethereum.org/EIPS/eip-8004#registration-v1",
     name: AGENT_NAME,
@@ -214,6 +215,9 @@ export function registrationUri(agentId?: string): string {
     services: [
       { name: "web", endpoint: SITE },
       { name: "ENS", endpoint: AGENT_NAME, version: "v1" },
+      ...(h.account_id ? [{ name: "Hedera account", endpoint: `hedera:testnet:${h.account_id}` }] : []),
+      ...(h.topic_id ? [{ name: "HCS decision log", endpoint: `https://hashscan.io/testnet/topic/${h.topic_id}` }] : []),
+      ...(h.critic_topic_id ? [{ name: "HCS critic reviews", endpoint: `https://hashscan.io/testnet/topic/${h.critic_topic_id}` }] : []),
     ],
     x402Support: false,
     active: true,
