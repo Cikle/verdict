@@ -55,10 +55,12 @@ describe("verify box", () => {
 });
 
 describe("on-chain gate section", () => {
-  it("names a registered rule and hides the swap link until it is set", () => {
+  it("names a registered rule and links the swaps in order, none while empty", () => {
     expect(entries.some((e) => e.hash === GATE.ruleHash && e.hedera)).toBe(true);
-    expect(gateHtml({ ...GATE, swapTx: "" })).not.toContain("/tx/");
-    expect(gateHtml({ ...GATE, swapTx: "0xabc" })).toContain("https://sepolia.etherscan.io/tx/0xabc");
+    expect(gateHtml({ ...GATE, swaps: [] })).not.toContain("/tx/");
+    const html = gateHtml(GATE);
+    expect(html.match(/sepolia\.etherscan\.io\/tx\//g)).toHaveLength(3);
+    expect(html.indexOf(GATE.swaps[1]!.tx)).toBeGreaterThan(html.indexOf(GATE.swaps[0]!.tx));
     expect(gateHtml(GATE)).toContain("https://sepolia.app.ens.domains/verdict.eth?tab=records");
   });
 });
