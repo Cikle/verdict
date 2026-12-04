@@ -77,6 +77,15 @@ describe("gate block", () => {
     expect(gateHtml(g, [{ hash: "ab".repeat(32), pass: true }, { hash: "", pass: false }])).toContain("not synced yet");
     expect(gateHtml(g, new Error("down"))).toContain("Couldn't read");
   });
+  it("links only well-formed tx hashes", () => {
+    const bad = gateHtml({ ...g, swaps: [{ ...g.swaps[0]!, tx: 'x"><script>' }] }, null);
+    expect(bad).toContain("invalid tx");
+    expect(bad).not.toContain("<script>");
+  });
+  it("flags an on-chain pass that disagrees with the computed verdict", () => {
+    const wrong = gateHtml(g, [{ hash: pass!.hash!, pass: false }, { hash: fail!.hash!, pass: true }]);
+    expect(wrong.match(/not synced yet/g)).toHaveLength(2);
+  });
   it("fills a slot from the data file, then the live read", async () => {
     const slot = { innerHTML: "" } as HTMLElement;
     await fillGate(slot, async () => g, async () => [{ hash: pass!.hash!, pass: true }, { hash: fail!.hash!, pass: false }]);

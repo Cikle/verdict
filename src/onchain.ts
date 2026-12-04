@@ -61,6 +61,9 @@ export async function loadGate(fetchFn: typeof fetch = fetch): Promise<GateData>
 export const ETHERSCAN = "https://sepolia.etherscan.io";
 export const erc8004Url = (agentId: string) => `${ETHERSCAN}/nft/0x8004A818BFB912233c491871b3d84c89A494BD9e/${agentId}`;
 const ext = (href: string, text: string) => `<a href="${esc(href)}" target="_blank" rel="noopener">${esc(text)}</a>`;
+const TX_RE = /^0x[0-9a-f]{64}$/i;
+/** Etherscan link for a tx hash from gate.json; anything that is not a 32-byte hex hash is shown as plain text. */
+export const txLink = (tx: string, text: string) => (TX_RE.test(tx) ? ext(`${ETHERSCAN}/tx/${tx}`, text) : `<span class="muted">invalid tx</span>`);
 const row = (k: string, v: string) => `<tr><th scope="row">${esc(k)}</th><td>${v}</td></tr>`;
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 
@@ -69,8 +72,9 @@ function onChainCell(s: GateStrategy, live: OnChainVerdict | undefined | null | 
   if (live === undefined || live instanceof Error) return `<span class="muted">Couldn't read</span>`;
   if (!live.hash) return `<span class="muted">Not set</span>`;
   const tag = verdictTag(live.pass ? "PASS" : "FAIL");
-  if (live.hash !== s.hash) return `${tag} <span class="muted">for rule ${esc(live.hash.slice(0, 8))}, not synced yet</span>`;
-  return s.setTx ? `${tag}<br>${ext(`${ETHERSCAN}/tx/${s.setTx}`, "setVerdict tx")}` : tag;
+  const stale = s.result && live.pass !== (s.result.verdict === "PASS");
+  if (live.hash !== s.hash || stale) return `${tag} <span class="muted">for rule ${esc(live.hash.slice(0, 8))}, not synced yet</span>`;
+  return s.setTx ? `${tag}<br>${txLink(s.setTx, "setVerdict tx")}` : tag;
 }
 
 /** The gate block. `live` is verdictOf per strategy as read from Sepolia: null while loading, Error if the read failed. */
@@ -95,7 +99,7 @@ export function gateHtml(g: GateData, live: OnChainVerdict[] | null | Error): st
     `<table class="list gate-wallets">${head}<tbody>${rows}</tbody></table>` +
     `<table class="kv gate"><tbody>` +
     row("Gate contract", ext(`${ETHERSCAN}/address/${g.address}`, g.address)) +
-    g.swaps.map((s) => row(s.label, `${ext(`${ETHERSCAN}/tx/${s.tx}`, `${s.tx.slice(0, 10)}… on Etherscan`)} <span class="muted">${s.ok ? "succeeded" : "failed, as it should"}</span>`)).join("") +
+    g.swaps.map((s) => row(s.label, `${txLink(s.tx, `${s.tx.slice(0, 10)}… on Etherscan`)} <span class="muted">${s.ok ? "succeeded" : "failed, as it should"}</span>`)).join("") +
     `</tbody></table>`
   );
 }
