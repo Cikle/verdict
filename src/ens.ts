@@ -19,7 +19,7 @@ export const ruleName = (hash: string) => `r-${hash.replace(/^0x/, "").slice(0, 
 /** Text records a rule name carries (written by scripts/ens-sync.ts). */
 export const RULE_KEYS = ["verdict.rule", "verdict.result", "verdict.hedera", "verdict.gate", "url", "description"] as const;
 /** Text records of the agent name: ENSIP-26 + the agent's own decision records. */
-export const AGENT_KEYS = ["description", "agent-context", "agent-endpoint[web]", "agent.decision", "agent.hcs", "url"] as const;
+export const AGENT_KEYS = ["description", "agent-context", "agent-endpoint[web]", "agent-endpoint[mcp]", "agent.decision", "agent.hcs", "url"] as const;
 
 const hex = (b: Uint8Array) => bytesToHex(b);
 const keccak = (b: Uint8Array) => keccak_256(b);

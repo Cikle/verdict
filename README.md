@@ -132,7 +132,7 @@ ENS is how anyone finds and checks Verdict's agent and rules: a name per rule an
 
 Agent records:
 
-- ENSIP-26: `agent-context` (what it does, in words) and `agent-endpoint[web]` (the live site).
+- ENSIP-26: `agent-context` (what it does, in words) and `agent-endpoint[web]` (the live site), `agent-endpoint[mcp]` (its MCP server, below).
 - ENSIP-25: `agent-registration[<ERC-7930 address of the ERC-8004 registry>][<agentId>] = "1"`. The ERC-8004 Identity Registry on Sepolia is `0x8004A818BFB912233c491871b3d84c89A494BD9e` ([erc-8004-contracts](https://github.com/erc-8004/erc-8004-contracts)). The agent's registration file names `agent.verdict.eth` as its ENS service, so the link holds both ways.
 - ENSIP-31: data record `payment-preference`, USDC on Sepolia then native Sepolia ETH (ERC-7930 addresses, concatenated). `addr` (coin type 60) is the agent's wallet.
 - ENSIP-28: data records `accounts[11155111]` and `accounts[11155111][<agent address>]`, the agent's account with its own EIP-712 consent signature, published by the agent (`publishAgentConsent`).
@@ -168,6 +168,18 @@ npx vite-node scripts/ens-sync.ts status
 ```
 
 or open `https://sepolia.app.ens.domains/agent.verdict.eth?tab=records`, or call the UniversalResolver as in `contracts/README.md`.
+
+## Talk to the agent (MCP)
+
+Other agents can query Verdict over MCP (Streamable HTTP, stateless, JSON answers) at `https://verdict-84k.pages.dev/api/mcp`. The address is published in `agent.verdict.eth`'s `agent-endpoint[mcp]` record and in its ERC-8004 registration file, so a client that knows only the ENS name can find it.
+
+Three read-only tools, no key needed: `get_verdict` (a rule by hash or by `r-<8 hex>.verdict.eth`: the rule in words, its window, the Hedera registration checked on the mirror node, its forward result from the live `verdict.result` record), `list_rules`, and `get_agent` (ERC-8004 id, decision topic, latest decision from the mirror node, live ENS records). The server does not rerun the 1,000-twin test; the rule's page link in each answer does that in the browser.
+
+```
+curl -s https://verdict-84k.pages.dev/api/mcp -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+```
+
+Code: `functions/api/mcp.ts` (HTTP, CORS, size cap) and `src/mcp.ts` (the JSON-RPC handler and tools).
 
 ## Verdict agent (Hedera testnet)
 
