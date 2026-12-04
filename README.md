@@ -67,7 +67,7 @@ We checked. `scripts/pass-search.ts` runs 60 well-known rules (moving-average, E
 
 ## Data
 
-Public Binance market-data klines, downloaded by the browser, no keys. Three small saved samples (BTC 1d, ETH 4h, BTC 1h) work offline and are what the tests use.
+Public Binance market-data klines, downloaded by the browser, no keys. Saved candle files in `fixtures/` (BTC, ETH and SOL, 1h to 1d) work offline and are what the tests use.
 
 ## Run it
 
@@ -94,7 +94,7 @@ Add `--dry-run` to see the hash and message without sending anything. The first 
 
 `contracts/` holds VerdictGate, a Uniswap v4 hook deployed on Sepolia at `0x2875138e705CEAfc4B1c94133c84575E01BA0080`. In a pool that uses it, a wallet can swap only if the hook holds PASS for it; every other swap reverts with `NotPassed`. The demo script `contracts/script/Demo.s.sol` made the gated pool with two test tokens. Commands and the expected revert: `contracts/README.md`.
 
-What the hook holds comes from computed verdicts, not hand-set values. `public/gate.json` lists two wallets and the rule each carries. The sync step ([`scripts/gate-write.ts`](scripts/gate-write.ts), run by `scripts/ens-sync.ts`) runs each rule through the site's own engine ([L18](scripts/gate-write.ts#L18)), reads `verdictOf` for every wallet, and calls `setVerdict(wallet, ruleHash, pass)` only where the hook differs ([L32](scripts/gate-write.ts#L32), [L64](scripts/gate-write.ts#L64)). It is idempotent and has a dry run:
+What the hook holds comes from computed verdicts, not hand-set values. `public/gate.json` lists two wallets and the rule each carries. The sync step ([`scripts/gate-write.ts`](scripts/gate-write.ts), run by `scripts/ens-sync.ts`) runs each rule through the site's own engine ([L25](scripts/gate-write.ts#L25)), reads `verdictOf` for every wallet, and calls `setVerdict(wallet, ruleHash, pass)` only where the hook differs ([L32](scripts/gate-write.ts#L32), [L64](scripts/gate-write.ts#L64)). It is idempotent and has a dry run:
 
 ```
 npx vite-node scripts/ens-sync.ts gate --dry-run   # compute, compare, simulate; nothing sent
@@ -129,7 +129,7 @@ ENS is how anyone finds and checks Verdict's agent and rules: a name per rule an
 | Name | Resolver | Records |
 |---|---|---|
 | `verdict.eth` | `VerdictText` (ours, owner-only) | `verdict.rule`, `verdict.result`, `verdict.hedera`, `verdict.gate`, `url`, `description` for the forward-test rule |
-| `r-<first 8 hex of the hash>.verdict.eth`, one per registered rule | shared PermissionedResolver | the same six keys for that rule |
+| `r-<first 8 hex of the hash>.verdict.eth`, one per registered rule, plus `r-09e24be4` for the agent's demo rule (its `verdict.hedera` says it is not registered) | shared PermissionedResolver | the same six keys for that rule |
 | `agent.verdict.eth`, the Verdict agent | its own PermissionedResolver | below |
 
 Agent records:
@@ -195,7 +195,7 @@ An AI agent that only trades rules that earned a verdict, and leaves a public re
 HEDERA_ENV_FILE=<path to env file> ANTHROPIC_KEY_FILE=<path to key file> npx vite-node scripts/agent.ts --once [--demo | --demo-at <ISO time>] [--dry-run]
 ```
 
-The env file is the same as for `register.ts`; the key file holds an Anthropic API key. Neither is ever printed. Instead of the env vars, the two paths can sit in a gitignored file `agent.paths` (same `KEY=value` lines). `--demo-at` also turns on `--demo`. `--dry-run` decides but sends nothing (no swap, no topic message). Without `--once` the agent runs every hour. `npx vite-node scripts/probe.ts` checks the DEX ids and prints a 1 HBAR quote without sending anything.
+The env file is the same as for `register.ts`; the key file holds an Anthropic API key. Neither is ever printed. Instead of the env vars, the two paths can sit in a gitignored file `agent.paths` (same `KEY=value` lines). `--demo-at` also turns on `--demo`. `--dry-run` decides but sends nothing (no swap, no topic message). `--request <HBAR>` is an owner test of the approval path: the demo rule's answer is that buy instead of Claude's, still checked by `guard()`. Without `--once` the agent runs every hour. `npx vite-node scripts/probe.ts` checks the DEX ids and prints a 1 HBAR quote without sending anything.
 
 ### Architecture
 
@@ -215,15 +215,17 @@ every decision ──> one message on the agent's HCS topic ──> #/agent page
 
 Once an hour, for each rule, in this order:
 
-1. **Facts.** The script recomputes the rule's verdict (backtest plus 1,000 twins), reads its live signal on the last closed Binance bar, and reads its position and today's spend from the public decision log ([`fetchLog`](src/agent.ts#L287)).
-2. **Claude decides.** The facts go to Claude as JSON with the system prompt [`AGENT_PROMPT`](src/agent.ts#L84). It must answer `{action, size, reason}` against a fixed schema: buy (size in HBAR), sell (the whole position) or hold, with a reason a reader can check against the facts.
-3. **Code decides what is allowed.** The answer goes through [`guard()`](src/agent.ts#L103), which applies the rules in `guardAction` ([`src/agent.ts#L207`](src/agent.ts#L207)). The model cannot get past it.
-4. **Act.** A buy or sell becomes a SaucerSwap V1 swap: [`swap()`](scripts/agent.ts#L109) calls `swapExactETHForTokens` ([L116](scripts/agent.ts#L116)) or `swapExactTokensForETH` ([L131](scripts/agent.ts#L131)) after a router quote ([`quote()`](scripts/agent.ts#L87)).
-5. **Record.** Every decision, holds included, is one message on the HCS topic ([`TopicMessageSubmitTransaction`, scripts/agent.ts#L248](scripts/agent.ts#L248)), then the page reads it back from the mirror node. `#/agent` lists every executed trade above the log, with the swap transaction on HashScan, so a hold-only stretch never hides them.
+1. **Facts.** The script recomputes the rule's verdict (backtest plus 1,000 twins), reads its live signal on the last closed Binance bar, and reads its position and today's spend from the public decision log ([`fetchTopic`](src/agent.ts#L341)).
+2. **Claude decides.** The facts go to Claude as JSON with the system prompt [`AGENT_PROMPT`](src/agent.ts#L100). It must answer `{action, size, reason}` against a fixed schema: buy (size in HBAR), sell (the whole position) or hold, with a reason a reader can check against the facts.
+3. **Code decides what is allowed.** The answer goes through [`guard()`](src/agent.ts#L119), which applies the rules in `guardAction` ([`src/agent.ts#L235`](src/agent.ts#L235)). The model cannot get past it.
+4. **Act.** A buy or sell becomes a SaucerSwap V1 swap: [`swap()`](scripts/agent.ts#L116) calls `swapExactETHForTokens` ([L123](scripts/agent.ts#L123)) or `swapExactTokensForETH` ([L138](scripts/agent.ts#L138)) after a router quote ([`quote()`](scripts/agent.ts#L94)).
+5. **Record.** Every decision, holds included, is one message on the HCS topic ([`TopicMessageSubmitTransaction`, scripts/agent.ts#L296](scripts/agent.ts#L296)), then the page reads it back from the mirror node. `#/agent` lists every executed trade above the log, with the swap transaction on HashScan, so a hold-only stretch never hides them.
 
 A buy above 5 HBAR is not cut to the cap: `guard()` turns it into a hold with a pending request id, logged to the topic and listed under "Waiting for approval" on `#/agent`. The owner runs `npm run approve -- <id>`, which posts `{"v":1,"approve":"<id>"}` to the topic with the agent's key (the topic's submit key, so nobody else can); the next run re-checks the verdict, position, day limit and reserve, buys at most the approved size and logs the tx with the request id. A request expires after 24 hours.
 
-The spend limits are constants in code, not in the prompt: [`MAX_TRADE_HBAR = 5`](src/agent.ts#L11), [`MAX_DAY_HBAR = 15`](src/agent.ts#L12), [`MIN_TRADE_HBAR = 0.5`](src/agent.ts#L13), [`RESERVE_HBAR = 20`](src/agent.ts#L14).
+Proof on testnet (4 Dec 2026, demo rule). Claude sizes its buys at 5 HBAR or less, so the request came from the owner's test flag `--request 6`, which feeds a 6 HBAR buy to `guard()` in place of Claude's answer and says so in the logged reason: [request `ce3a8581`, held](https://hashscan.io/testnet/transaction/1796419634.017061104), [`npm run approve -- ce3a8581`](https://hashscan.io/testnet/transaction/1796419651.643378104), [next run: 6 HBAR buy logged with `ref`](https://hashscan.io/testnet/transaction/1796419683.407715801), [the swap](https://hashscan.io/testnet/transaction/0.0.11702593-1796419677-749394982).
+
+The spend limits are constants in code, not in the prompt: [`MAX_TRADE_HBAR = 5`](src/agent.ts#L12), [`MAX_DAY_HBAR = 15`](src/agent.ts#L13), [`MIN_TRADE_HBAR = 0.5`](src/agent.ts#L14), [`RESERVE_HBAR = 20`](src/agent.ts#L15).
 
 ### Guardrails (in code, not in the prompt)
 
@@ -259,8 +261,10 @@ browser (static site, Cloudflare Pages)
                 ├─> Sepolia JSON-RPC: ENS records of verdict.eth and r-<hash>.verdict.eth, live
                 └─> links to Sepolia Etherscan (gate)
 
-Cloudflare Pages Function  /api/idea ──> Claude ──> same validator ──> rule JSON
-Hedera testnet             topic 0.0.11720065: rule hash + test window, timestamped
+Cloudflare Pages Functions /api/idea ──> Claude ──> same validator ──> rule JSON
+                           /api/decide ──> Claude ──> guard() (Agent panel, dry run)
+                           /api/mcp: read-only MCP tools
+Hedera testnet             topic 0.0.11720065: rule hash, timestamped (the window is inside the hashed rule)
                            Verdict agent: SaucerSwap swaps + a decision topic (public/agent.json)
 Sepolia                    VerdictGate (Uniswap v4 hook): only PASS rules may swap
                            verdict.eth + subnames: rules (r-<hash>) and the agent (agent.)
@@ -273,13 +277,13 @@ The browser does all the testing. The servers only hold what has to be trusted b
 - **No backend for the test.** Candles come straight from Binance's public API, so a verdict can be re-run by anyone with the rule JSON and nothing else.
 - **Twins, not p-values.** Random trading with the same number of trades and holding lengths is easy to explain and fair to the rule: it isolates timing skill from market drift.
 - **Seed from the hash.** The same rule always gets the same verdict, so a screenshot can be checked.
-- **Hedera for the timestamp.** Consensus Service gives an ordered, cheap, public timestamp without a contract. The mirror node is queried with plain `fetch`; the SDK is only used by the register script.
+- **Hedera for the timestamp.** Consensus Service gives an ordered, cheap, public timestamp without a contract. The mirror node is queried with plain `fetch`; the SDK is only used by the scripts that send (register, agent, approve).
 - **Gate as a hook, not a list.** The Uniswap v4 hook checks the verdict at swap time, so a wallet whose verdict is not PASS cannot swap through that pool.
 - **AI output goes through the validator.** The model drafts JSON against a fixed schema, then the app's own validator decides. The model cannot produce a rule the app would not accept, and the user confirms it before it runs.
 
 ## Quality
 
-- 227 unit tests (Vitest) on saved candles; forge tests for the hook and the ENS resolver; both run in CI.
+- 264 unit tests (Vitest) on saved candles; forge tests for the hook and the ENS resolver; both run in CI.
 - Lighthouse 12, mobile run, 4 Dec 2026: Performance 92 to 99 and Accessibility 100 on the start, registry and verdict pages; Best practices 100 and SEO 100 on the start page.
 - Keyboard and screen reader: every input has a label, the result area is a polite live region, the current page is marked with `aria-current`.
 
@@ -334,6 +338,6 @@ The browser does all the testing. The servers only hold what has to be trusted b
 
 The rule format and validator, the hash, the backtester, the twin test and verdict, the rule builder page, the histogram, the registry with example entries, and hash verification of pasted rules, the AI helper that drafts a rule from an idea in words and asks about what is unclear, Hedera pre-registration, the Uniswap v4 gate on Sepolia, and `verdict.eth`. Later in the event: the Hedera agent (Claude decides, code guards, SaucerSwap swaps, every decision on an HCS topic, trades always visible on `#/agent`), ENS subnames `r-*.verdict.eth` per rule and `agent.verdict.eth`, the `#/famous` page, the PASS search (`scripts/pass-search.ts`) and the luck counter. Tests run on saved candles only.
 
-## Roadmap
+## Roadmap (not built)
 
-- Uniswap v4 gate on mainnet; today it runs on Sepolia (#8).
+- Uniswap v4 gate on mainnet. Today it runs on Sepolia only (#8).

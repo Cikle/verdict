@@ -125,7 +125,7 @@ const ensApp = (name: string) => `https://sepolia.app.ens.domains/${name}?tab=re
 
 /** An ENS name and its records as read from Sepolia; `records` null while loading, Error if the read failed. */
 const ruleLead = (name: string) =>
-  `${ext(ensApp(name), name)} holds the rule's hash, result and Hedera timestamp, so other agents can look it up by name. Read live from ENS on Sepolia.`;
+  `${ext(ensApp(name), name)} holds the rule's hash, its result and its Hedera registration (if any), so other agents can look it up by name. Read live from ENS on Sepolia.`;
 const agentLead = (name: string) =>
   `${ext(ensApp(name), name)} says what the agent does, its wallet, latest decision and where other agents reach it. Read live from ENS on Sepolia.`;
 

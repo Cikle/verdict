@@ -2,7 +2,7 @@
 // swap on SaucerSwap (Hedera testnet) and post every decision to an HCS topic. A registry rule is traded only if its ENS
 // name r-<hash8>.verdict.eth resolves on Sepolia to that rule's hash (ensListed below).
 // Run: HEDERA_ENV_FILE=<path> ANTHROPIC_KEY_FILE=<path> npx vite-node scripts/agent.ts [--once] [--dry-run] [--demo]
-// --dry-run: no swap, no HCS post. --demo: also run the demo rule (labelled demo in every message). --demo-at <ISO>: see below.
+// --dry-run: no swap, no HCS post. --demo: also run the demo rule (labelled demo in every message). --demo-at <ISO>, --request <HBAR>: see below.
 // Without --once it runs hourly.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import Anthropic from "@anthropic-ai/sdk";
@@ -49,7 +49,12 @@ const once = args.includes("--once");
 // --demo-at <ISO time>: read the demo rule's signal at that past bar instead of now (logged as `at`). The verdict and the swap stay real.
 const atIdx = args.indexOf("--demo-at");
 const demoAt = atIdx >= 0 ? Date.parse(args[atIdx + 1] ?? "") : null;
-const demo = args.includes("--demo") || demoAt !== null;
+// --request <HBAR>: owner test of the approval path. The demo rule's answer is this buy instead of Claude's, logged as such;
+// guard() still decides, so above MAX_TRADE_HBAR it becomes a request that waits for `npm run approve`.
+const reqIdx = args.indexOf("--request");
+const request = reqIdx >= 0 ? Number(args[reqIdx + 1]) : null;
+if (request !== null && !(request > 0)) fail("--request needs a size in HBAR");
+const demo = args.includes("--demo") || demoAt !== null || request !== null;
 const AGENT_JSON = "public/agent.json";
 
 function fail(msg: string): never {
@@ -266,7 +271,11 @@ async function run() {
       console.log(`${t.hash.slice(0, 8)} large order ${open.find((r) => r.status === "pending")!.id} waits for approval, no new decision`);
       continue; // one open request per rule: no hourly repeats while the owner has not answered
     }
-    const d = approved ? executeApproved(approved, f) : await decide(f, now);
+    const d = approved
+      ? executeApproved(approved, f)
+      : t.demo && request !== null
+        ? guard({ action: "buy", size: request, reason: `Owner test of the approval flow: a ${request} HBAR buy, not Claude's answer.` }, f, now)
+        : await decide(f, now);
     const entry: LogEntry = { v: 1, rule: t.hash, name: t.name.slice(0, 60), verdict: f.verdict, pct: f.percentile, signal: f.signal, action: d.action, size: d.size, reason: d.reason, ...(fwd ? { fwd } : {}), ...(d.guard ? { guard: d.guard } : {}), ...(d.approval ? { approval: d.approval } : {}), ...(d.ref ? { ref: d.ref } : {}), ...(t.demo ? { demo: true } : {}), ...(at ? { at } : {}) };
     if (d.action !== "hold" && !dry) {
       try {
@@ -286,7 +295,7 @@ async function run() {
       try {
         const r = await (await new TopicMessageSubmitTransaction().setTopicId(topic).setMessage(encodeLog(entry)).execute(client)).getReceipt(client);
         console.log(`  logged #${r.topicSequenceNumber} https://hashscan.io/testnet/topic/${topic}`);
-        if (!t.demo) last = { "agent.decision": decisionText(entry), "agent.hcs": `${topic}#${r.topicSequenceNumber}` }; // demo rules have no ENS name
+        if (!t.demo) last = { "agent.decision": decisionText(entry), "agent.hcs": `${topic}#${r.topicSequenceNumber}` }; // agent.decision tracks the registry rules, not the demo
       } catch (e) {
         if (!entry.tx) throw e; // nothing was swapped: the limits are still right, the loop retries
         // A swap with no log line would undercount position and daily spend on the next run: stop.
