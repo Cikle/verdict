@@ -89,6 +89,12 @@ describe("demo rule", () => {
     const r = runVerdict(DEMO.rule, sliceWindow(loadFixture("ethusdt-4h-2024h1"), DEMO.rule.window), await ruleHash(DEMO.rule));
     expect(r.verdict).toBe("PASS");
   });
+  it("has the replay signals the demo uses (README: --demo-at)", () => {
+    const k = loadFixture("ethusdt-4h-2024h1");
+    const at = (iso: string) => liveSignal(DEMO.rule, k.filter((c) => c.t + 4 * 3_600_000 <= Date.parse(iso)));
+    expect(at("2024-02-26T00:00:00Z")).toBe("entry");
+    expect(at("2024-04-14T00:00:00Z")).toBe("exit");
+  });
 });
 
 describe("decision log", () => {
@@ -116,6 +122,8 @@ describe("decision log", () => {
     expect(html).toContain("https://hashscan.io/testnet/transaction/0.0.5-1700000000-123");
     expect(html).toContain("https://hashscan.io/testnet/topic/0.0.9/message/3");
     expect(html).toContain(">demo<");
+    expect(logTable([{ ...e, at: "2024-02-26T00:00:00.000Z", seq: 3, ts: "1700000000.0" }], "0.0.9")).toContain("replayed at 2024-02-26 00:00, not live");
+    expect(decodeLog(JSON.stringify({ ...e, at: "nope" }))).toBeNull();
     expect(logTable([], "0.0.9")).toMatch(/not posted/);
   });
   it("reads the topic from the mirror node, newest first, following pages when asked", async () => {

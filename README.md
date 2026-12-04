@@ -76,10 +76,10 @@ An AI agent that only trades rules that earned a verdict, and leaves a public re
 ### Setup
 
 ```
-HEDERA_ENV_FILE=<path to env file> ANTHROPIC_KEY_FILE=<path to key file> npx vite-node scripts/agent.ts --once [--demo] [--dry-run]
+HEDERA_ENV_FILE=<path to env file> ANTHROPIC_KEY_FILE=<path to key file> npx vite-node scripts/agent.ts --once [--demo | --demo-at <ISO time>] [--dry-run]
 ```
 
-The env file is the same as for `register.ts`; the key file holds an Anthropic API key. Neither is ever printed. `--dry-run` decides but sends nothing (no swap, no topic message). Without `--once` the agent runs every hour. `npx vite-node scripts/probe.ts` checks the DEX ids and prints a 1 HBAR quote without sending anything.
+The env file is the same as for `register.ts`; the key file holds an Anthropic API key. Neither is ever printed. Instead of the env vars, the two paths can sit in a gitignored file `agent.paths` (same `KEY=value` lines). `--dry-run` decides but sends nothing (no swap, no topic message). Without `--once` the agent runs every hour. `npx vite-node scripts/probe.ts` checks the DEX ids and prints a 1 HBAR quote without sending anything.
 
 ### Architecture
 
@@ -109,11 +109,15 @@ For each rule Claude gets the facts as JSON: verdict, percentile among the twins
 
 ### Audit trail
 
-Each decision is one JSON message on the topic in `public/agent.json` (created on the first real run, with the agent's key as submit key so nobody else can post to it): rule hash, verdict, percentile, signal, action, size, token amount, the model's reason, any guardrail note, the swap transaction id, and `demo: true` for the demo rule. Anyone can read it on HashScan or the mirror node.
+Each decision is one JSON message on the topic in `public/agent.json` (created on the first real run, with the agent's key as submit key so nobody else can post to it): rule hash, verdict, percentile, signal, action, size, token amount, the model's reason, any guardrail note, the swap transaction id, `demo: true` for the demo rule and `at` for a replayed signal. Anyone can read it on HashScan or the mirror node.
 
 ### What is real and what is demo
 
-The registry rules today are three examples (FAIL or INDISTINGUISHABLE FROM LUCK) and one forward test that has just started, so the honest answer for all of them is hold. `--demo` adds one more rule so the video can show an executed swap: "ETH 4h above its 30-bar average" (buy when the 4h close is above its 30-bar average, sell when below), PASS on Jan to Jun 2024 at the 95.9th percentile with 43 trades. It was found by running 99 simple rules (moving-average crosses, breakouts, RSI and momentum, listed in `tests/zz-search.test.ts`) over the three saved candle files; it was the only PASS. Its verdict is computed the same way as every other rule, and its signal is read on live candles. The swap is real, on testnet, but buys SAUCE (a testnet token) with HBAR as a stand-in for the rule's asset. Every message from the demo rule says `demo: true`, and the Agent page tags it.
+The registry rules today are three examples (FAIL or INDISTINGUISHABLE FROM LUCK) and one forward test that has just started, so the honest answer for all of them is hold. `--demo` adds one more rule so the video can show an executed swap: "ETH 4h above its 30-bar average" (buy when the 4h close is above its 30-bar average, sell when below), PASS on Jan to Jun 2024 at the 95.9th percentile with 43 trades. It was found by running 99 simple rules (moving-average crosses, breakouts, RSI and momentum, listed in `tests/zz-search.test.ts`) over the three saved candle files; it was the only PASS. Its verdict is computed the same way as every other rule. With `--demo` its signal is read on live candles; on 4 December 2026 ETH was below its average, so the live answer was hold too. `--demo-at <time>` reads the demo rule's signal at a past bar of its window instead (2024-02-26 00:00 UTC is an entry, 2024-04-14 00:00 UTC an exit; `tests/agent.test.ts` checks both). That message carries `at` with the bar's time, and the Agent page shows "replayed at ..., not live". The swap is real, on testnet, but buys SAUCE (a testnet token) with HBAR as a stand-in for the rule's asset. Every message from the demo rule says `demo: true`, and the Agent page tags it.
+
+### On testnet
+
+Decision topic `0.0.11726110`: https://hashscan.io/testnet/topic/0.0.11726110. Four runs so far: the registry rules held every time. Demo buy, 3 HBAR for SAUCE (signal replayed at 2024-02-26): https://hashscan.io/testnet/transaction/0.0.11702593-1796375854-436151016. Demo sell of the whole position (replayed at 2024-04-14): https://hashscan.io/testnet/transaction/0.0.11702593-1796375902-801540678. Message 9 is an earlier buy that reverted ("Safe token transfer failed!") because the swap output went to the account's long-zero address; the agent logged it as not executed, and swaps now pay out to the account's EVM alias.
 
 ### DEX
 

@@ -1,7 +1,8 @@
 // The Verdict agent: recompute each rule's verdict, read its live signal, ask Claude, apply the guardrails in code,
 // swap on SaucerSwap (Hedera testnet) and post every decision to an HCS topic.
 // Run: HEDERA_ENV_FILE=<path> ANTHROPIC_KEY_FILE=<path> npx vite-node scripts/agent.ts [--once] [--dry-run] [--demo]
-// --dry-run: no swap, no HCS post. --demo: also run the demo rule (labelled demo in every message). Without --once it runs hourly.
+// --dry-run: no swap, no HCS post. --demo: also run the demo rule (labelled demo in every message). --demo-at <ISO>: see below.
+// Without --once it runs hourly.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import Anthropic from "@anthropic-ai/sdk";
 import {
@@ -39,15 +40,21 @@ const SLIPPAGE = 0.05;
 const args = process.argv.slice(2);
 const dry = args.includes("--dry-run");
 const once = args.includes("--once");
-const demo = args.includes("--demo");
+// --demo-at <ISO time>: read the demo rule's signal at that past bar instead of now (logged as `at`). The verdict and the swap stay real.
+const atIdx = args.indexOf("--demo-at");
+const demoAt = atIdx >= 0 ? Date.parse(args[atIdx + 1] ?? "") : null;
+const demo = args.includes("--demo") || demoAt !== null;
 const AGENT_JSON = "public/agent.json";
 
 function fail(msg: string): never {
   console.error(msg);
   process.exit(1);
 }
-const envPath = process.env.HEDERA_ENV_FILE ?? fail("HEDERA_ENV_FILE is not set");
-const keyPath = process.env.ANTHROPIC_KEY_FILE ?? fail("ANTHROPIC_KEY_FILE is not set");
+const paths = existsSync("agent.paths") ? readEnv("agent.paths") : {}; // optional gitignored file: the two paths, no secrets
+const envPath = process.env.HEDERA_ENV_FILE ?? paths.HEDERA_ENV_FILE ?? fail("HEDERA_ENV_FILE is not set");
+const keyPath = process.env.ANTHROPIC_KEY_FILE ?? paths.ANTHROPIC_KEY_FILE ?? fail("ANTHROPIC_KEY_FILE is not set");
+if (demoAt !== null && !(demoAt > Date.parse(DEMO.rule.window.start) && demoAt <= Date.parse(DEMO.rule.window.end)))
+  fail("--demo-at needs an ISO time inside the demo rule's window");
 const env = readEnv(envPath);
 for (const k of ["HEDERA_ACCOUNT_ID", "HEDERA_PRIVATE_KEY"]) if (!env[k]) fail(`${k} is missing in the env file`);
 const me = AccountId.fromString(env.HEDERA_ACCOUNT_ID!);
@@ -56,6 +63,8 @@ const client = Client.forTestnet().setOperator(me, key);
 const claude = new Anthropic({ apiKey: readFileSync(keyPath, "utf8").trim() });
 
 const sol = (id: { toSolidityAddress(): string }) => "0x" + id.toSolidityAddress();
+// Swap output goes to the account's EVM alias: SaucerSwap's token transfer to the long-zero address reverted ("Safe token transfer failed!").
+const recipient = "0x" + key.publicKey.toEvmAddress();
 const word = (x: bigint | string) => (typeof x === "bigint" ? x.toString(16) : x.replace(/^0x/, "")).padStart(64, "0");
 /** Last uint256 of an ABI-encoded uint256[] return value (getAmountsOut and the swap functions). */
 const lastAmount = (hex: string) => {
@@ -97,7 +106,7 @@ async function swap(d: Decision, associated: boolean): Promise<{ tx: string; amt
     if (!associated) await (await new TokenAssociateTransaction().setAccountId(me).setTokenIds([TOKEN]).execute(client)).getReceipt(client);
     const tiny = BigInt(Math.round(d.size * 1e8));
     const min = (await quote(tiny, [sol(WHBAR), sol(TOKEN)])) * BigInt(Math.round((1 - SLIPPAGE) * 1000)) / 1000n;
-    const p = new ContractFunctionParameters().addUint256(Number(min)).addAddressArray([sol(WHBAR), sol(TOKEN)]).addAddress(sol(me)).addUint256(deadline);
+    const p = new ContractFunctionParameters().addUint256(Number(min)).addAddressArray([sol(WHBAR), sol(TOKEN)]).addAddress(recipient).addUint256(deadline);
     const r = await new ContractExecuteTransaction().setContractId(ROUTER).setGas(1_000_000).setPayableAmount(Hbar.fromTinybars(Number(tiny))).setFunction("swapExactETHForTokens", p).execute(client);
     const rec = await r.getRecord(client);
     return { tx: mirrorTx(r.transactionId), amt: Number(lastAmount(Buffer.from(rec.contractFunctionResult?.bytes ?? []).toString("hex"))) };
@@ -105,7 +114,7 @@ async function swap(d: Decision, associated: boolean): Promise<{ tx: string; amt
   const amt = d.size;
   const min = (await quote(BigInt(amt), [sol(TOKEN), sol(WHBAR)])) * BigInt(Math.round((1 - SLIPPAGE) * 1000)) / 1000n;
   await (await new AccountAllowanceApproveTransaction().approveTokenAllowance(TOKEN, me, AccountId.fromString(ROUTER.toString()), amt).execute(client)).getReceipt(client);
-  const p = new ContractFunctionParameters().addUint256(amt).addUint256(Number(min)).addAddressArray([sol(TOKEN), sol(WHBAR)]).addAddress(sol(me)).addUint256(deadline);
+  const p = new ContractFunctionParameters().addUint256(amt).addUint256(Number(min)).addAddressArray([sol(TOKEN), sol(WHBAR)]).addAddress(recipient).addUint256(deadline);
   const r = await new ContractExecuteTransaction().setContractId(ROUTER).setGas(1_000_000).setFunction("swapExactTokensForETH", p).execute(client);
   await r.getReceipt(client);
   return { tx: mirrorTx(r.transactionId), amt };
@@ -149,9 +158,9 @@ async function verdictOf(t: Target, now: number): Promise<Pick<Facts, "verdict" 
   return { verdict: v.verdict, percentile: v.percentile, trades: v.real.nTrades, note: `backtest ${start.slice(0, 10)} to ${end.slice(0, 10)}${t.demo ? ", demo rule" : ""}` };
 }
 
-async function signalOf(rule: Rule, now: number) {
+async function signalOf(rule: Rule, at: number) {
   const bar = BAR_MS[rule.timeframe];
-  const k = (await fetchCandles(rule.asset, rule.timeframe, now - 400 * bar, now)).filter((c) => c.t + bar <= now); // closed bars only
+  const k = (await fetchCandles(rule.asset, rule.timeframe, at - 400 * bar, at)).filter((c) => c.t + bar <= at); // bars closed by `at` only
   return liveSignal(rule, k);
 }
 
@@ -178,18 +187,21 @@ async function run() {
   let acct = await account();
 
   for (const t of targets) {
+    const at = t.demo && demoAt !== null ? new Date(demoAt).toISOString() : undefined;
+    const v = await verdictOf(t, now);
     const f: Facts = {
       name: t.name,
       hash: t.hash,
       demo: t.demo,
-      ...(await verdictOf(t, now)),
-      signal: await signalOf(t.rule, now),
+      ...v,
+      ...(at ? { note: `${v.note}; signal replayed at ${at}, not live`, signal_at: at } : {}),
+      signal: await signalOf(t.rule, demoAt !== null && t.demo ? demoAt : now),
       position: Math.min(positionOf(log, t.hash), acct.token ?? 0),
       balance_hbar: acct.hbar,
       spent_today_hbar: spent,
     };
     const d = await decide(f);
-    const entry: LogEntry = { v: 1, rule: t.hash, name: t.name.slice(0, 60), verdict: f.verdict, pct: f.percentile, signal: f.signal, action: d.action, size: d.size, reason: d.reason, ...(d.guard ? { guard: d.guard } : {}), ...(t.demo ? { demo: true } : {}) };
+    const entry: LogEntry = { v: 1, rule: t.hash, name: t.name.slice(0, 60), verdict: f.verdict, pct: f.percentile, signal: f.signal, action: d.action, size: d.size, reason: d.reason, ...(d.guard ? { guard: d.guard } : {}), ...(t.demo ? { demo: true } : {}), ...(at ? { at } : {}) };
     if (d.action !== "hold" && !dry) {
       try {
         const s = await swap(d, acct.token !== null);

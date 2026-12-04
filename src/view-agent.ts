@@ -5,8 +5,9 @@ import { consensusToIso, TOPIC_RE } from "./hedera";
 const HEAD = `<thead><tr><th>Time</th><th>Rule</th><th>Verdict</th><th>Signal</th><th>Reason</th><th>Action</th></tr></thead>`;
 
 const actionCell = (e: Logged) => {
-  const what = e.action === "buy" ? `Buy ${e.size} HBAR` : e.action === "sell" ? `Sell ${e.amt ?? e.size}` : "Hold";
-  const tx = e.tx ? ` <a href="https://hashscan.io/testnet/transaction/${esc(e.tx)}" target="_blank" rel="noopener">swap tx</a>` : "";
+  // SAUCE has 6 decimals; the log keeps raw token units.
+  const what = e.action === "buy" ? `Buy ${e.size} HBAR` : e.action === "sell" ? `Sell ${((e.amt ?? e.size) / 1e6).toFixed(2)} SAUCE` : "Hold";
+  const tx = e.tx ? ` <a href="https://hashscan.io/testnet/transaction/${esc(e.tx)}" target="_blank" rel="noopener">swap tx</a>` : e.action === "hold" ? "" : " (not executed)";
   return `<strong>${esc(what)}</strong>${tx}`;
 };
 
@@ -19,7 +20,7 @@ export function logTable(list: Logged[], topic: string): string {
         `<td data-label="Time" class="n"><a href="https://hashscan.io/testnet/topic/${esc(topic)}/message/${e.seq}" target="_blank" rel="noopener">${esc(consensusToIso(e.ts).replace("T", " ").slice(0, 16))}</a></td>` +
         `<td data-label="Rule">${esc(e.name)}${e.demo ? ' <span class="tag">demo</span>' : ""}<br>${hashChip(e.rule)}</td>` +
         `<td data-label="Verdict">${verdictTag(e.verdict)} <span class="muted">${esc(pc(e.pct))}</span></td>` +
-        `<td data-label="Signal">${esc(e.signal)}</td>` +
+        `<td data-label="Signal">${esc(e.signal)}${e.at ? `<br><span class="muted">replayed at ${esc(e.at.slice(0, 16).replace("T", " "))}, not live</span>` : ""}</td>` +
         `<td data-label="Reason">${esc(e.reason)}${e.guard ? `<br><span class="muted">Guardrail: ${esc(e.guard)}</span>` : ""}</td>` +
         `<td data-label="Action">${actionCell(e)}</td>` +
         `</tr>`,

@@ -46,6 +46,7 @@ export interface Facts {
   trades: number;
   note: string; // e.g. "forward test running"
   signal: Signal;
+  signal_at?: string; // demo replay only: the past bar the signal was read at; absent = live
   position: number; // token units this rule holds (from the decision log)
   balance_hbar: number;
   spent_today_hbar: number;
@@ -116,6 +117,7 @@ export interface LogEntry {
   guard?: string;
   tx?: string; // swap tx id, mirror format 0.0.x-seconds-nanos
   demo?: boolean;
+  at?: string; // demo replay only: ISO time of the past bar the signal was read at (absent = live)
 }
 
 export const TX_RE = /^0\.0\.\d+-\d+-\d+$/;
@@ -140,6 +142,7 @@ export function decodeLog(text: string): LogEntry | null {
       typeof m.size === "number" &&
       typeof m.reason === "string" &&
       (m.tx === undefined || TX_RE.test(m.tx)) &&
+      (m.at === undefined || (typeof m.at === "string" && !Number.isNaN(Date.parse(m.at)))) &&
       (m.amt === undefined || typeof m.amt === "number");
     return ok ? m : null;
   } catch {

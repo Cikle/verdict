@@ -72,8 +72,8 @@ Only if time is left over at the end: change both 50s to 20, click Run. FAIL, be
 
 1. Open "Agent". Say: "This agent trades only rules that earned a verdict. Each run it recomputes every rule's verdict, reads the rule's signal on live candles, and asks Claude buy, sell or hold."
 2. Point at a Hold row of an example rule: the guardrail line reads "only PASS rules may open a position". Say: "The limits are in code, not in the prompt. A rule that might be luck can't open a trade, whatever the model says."
-3. Point at the row tagged demo with "Buy ... HBAR" and click "swap tx": HashScan shows the SaucerSwap swap on Hedera testnet. Say: "The demo rule is PASS on its own backtest window, so the agent bought, within 5 HBAR per trade and 15 per day. Every decision, with its reason, is a message on a Hedera topic, so the log can't be edited later."
-4. Before recording, run the agent once so the newest rows are fresh: `npx vite-node scripts/agent.ts --once --demo` (env vars as in README).
+3. Point at the row tagged demo with "Buy 3 HBAR" and click "swap tx": HashScan shows the SaucerSwap swap on Hedera testnet. Say: "No registry rule is PASS today, so the agent holds them all. The demo rule is PASS on its own backtest window; its signal here is replayed from a past bar, and the page says so. The verdict and the swap are real, within 5 HBAR per trade and 15 per day. Every decision, with its reason, is a message on a Hedera topic, so the log can't be edited later."
+4. The row above it is the matching sell (exit signal, whole position). If time allows, before recording run `npx vite-node scripts/agent.ts --once --demo-at 2024-02-26T00:00:00Z` and then the same with `2024-04-14T00:00:00Z` so the newest rows are a fresh buy and sell (paths as in README).
 
 ## 6. What's next (10 s)
 
