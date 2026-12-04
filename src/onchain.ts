@@ -1,4 +1,4 @@
-import { addressArg, calldata, ethCalls, resolveTexts } from "./ens";
+import { addressArg, calldata, chainName, consentKey, ethCalls, readAgentRecords, resolveTexts, SEPOLIA_CHAIN_ID, type AgentRecords } from "./ens";
 import { esc, hashChip, verdictTag } from "./format";
 import type { VerdictLabel } from "./twins";
 
@@ -59,7 +59,7 @@ export async function loadGate(fetchFn: typeof fetch = fetch): Promise<GateData>
 }
 
 export const ETHERSCAN = "https://sepolia.etherscan.io";
-export const erc8004Url = (agentId: string) => `${ETHERSCAN}/nft/0x8004A818BFB912233c491871b3d84c89A494BD9e/${agentId}`;
+export const erc8004Url = (agentId: string, registry: string) => `${ETHERSCAN}/nft/${registry}/${agentId}`;
 const ext = (href: string, text: string) => `<a href="${esc(href)}" target="_blank" rel="noopener">${esc(text)}</a>`;
 const TX_RE = /^0x[0-9a-f]{64}$/i;
 /** Etherscan link for a tx hash from gate.json; anything that is not a 32-byte hex hash is shown as plain text. */
@@ -140,28 +140,70 @@ export const hcsHtml = (v: string) => {
   return m ? ext(`https://hashscan.io/testnet/topic/${m[1]}/message/${m[2]}`, v) : esc(v);
 };
 
-/** The agent's ENS name as read live: latest decision, HCS message, ERC-8004 id; same states as ensHtml. */
-export function agentEnsHtml(name: string, records: Record<string, string> | null | Error, agentId: string, heading = "Agent identity"): string {
-  if (!records || records instanceof Error) return ensHtml(name, records, heading);
-  const head = `${heading ? `<h2>${esc(heading)}</h2>` : ""}<p class="lead">${ext(ensApp(name), name)} on ENS (Sepolia). Records resolved live from Sepolia through the ENS UniversalResolver, not copied from this site.</p>`;
+const addrLink = (a: string, chainId = SEPOLIA_CHAIN_ID) =>
+  chainId === SEPOLIA_CHAIN_ID ? ext(`${ETHERSCAN}/address/${a}`, a) : esc(a);
+const day = (sec: number) => new Date(sec * 1000).toISOString().slice(0, 10);
+/** A record row: plain-language label, value, and the record key it came from. */
+const rec = (label: string, key: string, v: string) => `<tr><th scope="row">${esc(label)}<br><code class="key">${esc(key)}</code></th><td>${v}</td></tr>`;
+const none = `<span class="muted">not set</span>`;
+
+/** Every record of the agent name, decoded: ENSIP-25/26/28/31, addr, and the agent's own decision records. */
+export function agentEnsHtml(name: string, r: AgentRecords | null | Error, heading = "Agent identity"): string {
+  if (!r || r instanceof Error) return ensHtml(name, r, heading);
+  const head = `${heading ? `<h2>${esc(heading)}</h2>` : ""}<p class="lead">${ext(ensApp(name), name)} on ENS (Sepolia). Every row is resolved live from Sepolia through the ENS UniversalResolver; the ERC-8004 id is read from the ENSIP-25 record key.</p>`;
+  const t = r.texts;
+  const reg = r.registration;
+  const ID = "ERC-8004 agent id (ENSIP-25)";
+  const regRow =
+    reg instanceof Error
+      ? rec(ID, "agent-registration[…]", `<span class="muted">Couldn't list the record keys right now (${esc(reg.message)}).</span>`)
+      : reg
+        ? rec(ID, reg.key, `${ext(erc8004Url(reg.agentId, reg.registry), reg.agentId)} in registry ${addrLink(reg.registry, reg.chainId)} on ${esc(chainName(reg.chainId))}`)
+        : rec(ID, "agent-registration[…]", none);
+  const c = r.consent;
+  const consent = !r.account
+    ? none
+    : `${addrLink(r.account)} on Sepolia<br>` +
+      (!c
+        ? `<span class="muted">no consent record</span>`
+        : !c.signed
+          ? `<span class="st no">consent signature does not match this account</span>`
+          : c.expiresAt * 1000 < Date.now()
+            ? `<span class="st no">consent expired ${esc(day(c.expiresAt))}</span>`
+            : `consent signed by this account, valid until ${esc(day(c.expiresAt))}`);
+  const pay = r.payment
+    ? `<ol class="plain">${r.payment.map((p) => `<li>${p.address ? `token ${addrLink(p.address, p.chainId)}` : "native ETH"} on ${esc(chainName(p.chainId))}</li>`).join("")}</ol>`
+    : none;
+  const txt = (k: string, f = esc) => (t[k] ? f(t[k]) : none);
+  const prose = (v: string) => `<p class="prose">${esc(v)}</p>`; // left-aligned text, not a right-aligned value
+  const link = (v: string) => (/^https:\/\/[^\s"<>]+$/.test(v) ? ext(v, v) : esc(v));
   return (
     head +
     `<table class="kv gate"><tbody>` +
-    row("Latest decision", records["agent.decision"] ? esc(records["agent.decision"]) : "none yet") +
-    row("HCS message", records["agent.hcs"] ? hcsHtml(records["agent.hcs"]) : "none yet") +
-    (agentId ? row("ERC-8004 agent id", ext(erc8004Url(agentId), agentId)) : "") +
-    row("ENS name", ext(`${ETHERSCAN}/enslookup-search?search=${name}`, name)) +
+    rec("Latest decision", "agent.decision", t["agent.decision"] ? esc(t["agent.decision"]) : "none yet") +
+    rec("HCS message", "agent.hcs", t["agent.hcs"] ? hcsHtml(t["agent.hcs"]) : "none yet") +
+    regRow +
+    rec("Wallet", "addr (ETH)", r.wallet ? addrLink(r.wallet) : none) +
+    rec("Accounts with consent (ENSIP-28)", consentKey(r.account || "<account>"), consent) +
+    rec("Paid in, by preference (ENSIP-31)", "payment-preference", pay) +
+    rec("Description", "description", txt("description", prose)) +
+    rec("What it does (ENSIP-26)", "agent-context", txt("agent-context", prose)) +
+    rec("Endpoint", "agent-endpoint[web]", txt("agent-endpoint[web]", link)) +
+    rec("Website", "url", txt("url", link)) +
     `</tbody></table>`
   );
 }
 
-/** Fills `slot` with the agent's live ENS block. */
-export async function fillAgentEns(slot: HTMLElement, name: string, keys: readonly string[], agentId: string, read = resolveTexts, heading = "Agent identity") {
-  slot.innerHTML = agentEnsHtml(name, null, agentId, heading);
+/** Fills `slot` with the agent's live ENS block; returns the records (null if the read failed). */
+export async function fillAgentEns(slot: HTMLElement, name: string, keys: readonly string[], heading = "Agent identity", read = readAgentRecords): Promise<AgentRecords | null> {
+  slot.innerHTML = agentEnsHtml(name, null, heading);
   try {
-    slot.innerHTML = agentEnsHtml(name, await read(name, keys), agentId, heading);
+    const r = await read(name, keys);
+    if (slot.isConnected) slot.innerHTML = agentEnsHtml(name, r, heading);
+    return r;
   } catch (e) {
-    slot.innerHTML = agentEnsHtml(name, e as Error, agentId, heading);
+    if (slot.isConnected) slot.innerHTML = agentEnsHtml(name, e as Error, heading);
+    return null;
   }
 }
 
