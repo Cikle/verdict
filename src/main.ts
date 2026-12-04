@@ -27,13 +27,15 @@ function route() {
 document.addEventListener("click", async (ev) => {
   const btn = (ev.target as HTMLElement).closest<HTMLButtonElement>("button[data-copy]");
   if (!btn) return;
+  const label = btn.dataset.label ?? (btn.dataset.label = btn.textContent ?? "Copy"); // first label, kept across fast double clicks
   try {
     await navigator.clipboard.writeText(btn.dataset.copy!);
     btn.textContent = "Copied";
   } catch {
-    btn.textContent = "Select it";
+    if (btn.dataset.copy!.startsWith("http")) window.prompt("Copy this link", btn.dataset.copy); // the link is not on the page to select
+    else btn.textContent = "Select it";
   }
-  setTimeout(() => (btn.textContent = "Copy"), 1500);
+  setTimeout(() => (btn.textContent = label), 1500);
 });
 
 window.addEventListener("hashchange", route);
