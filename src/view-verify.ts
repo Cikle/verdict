@@ -1,8 +1,9 @@
 import { fetchLog, type Logged } from "./agent";
-import { AGENT_KEYS, AGENT_NAME, RULE_KEYS, ruleName } from "./ens";
-import { esc } from "./format";
+import { AGENT_KEYS, AGENT_NAME, parseName, resolveRule, RULE_KEYS, ruleName } from "./ens";
+import { esc, hashChip } from "./format";
 import { consensusToIso, TOPIC_RE } from "./hedera";
-import { erc8004Url, ETHERSCAN, fillAgentEns, fillEns, GATE } from "./onchain";
+import { erc8004Url, ETHERSCAN, fillAgentEns, fillEns, GATE, loadGate, txLink } from "./onchain";
+import { registryOnce } from "./registry";
 
 const link = (href: string, text: string) => `<a href="${esc(href)}" target="_blank" rel="noopener">${esc(text)}</a>`;
 const fail = (thing: string) => `<span class="muted">Couldn't read ${esc(thing)} right now. Try again in a minute.</span>`;
@@ -28,12 +29,44 @@ const CLAIMS: { id: string; claim: string }[] = [
   { id: "gate", claim: "A Uniswap v4 hook refuses FAIL rules on-chain." },
 ];
 
+function wireLookup(form: HTMLFormElement, input: HTMLInputElement, out: HTMLElement) {
+  let n = 0;
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const id = ++n; // a newer lookup wins
+    const name = parseName(input.value);
+    if (!name) {
+      out.innerHTML = `<p class="st no">That is not an ENS name. Try one like ${esc(ruleName(GATE.ensRuleHash))}.</p>`;
+      return;
+    }
+    out.innerHTML = `<p class="loading">Resolving ${esc(name)} on Sepolia...</p>`;
+    let html: string;
+    try {
+      const r = await resolveRule(name);
+      if ("error" in r) html = `<p class="st no">${esc(r.error)}.</p>`;
+      else {
+        const e = (await registryOnce().catch(() => [])).find((x) => x.hash === r.hash);
+        html =
+          `<p class="sentence"><code>verdict.rule</code> of ${esc(name)}: ${hashChip(r.hash)}</p>` +
+          `<p class="sentence">${e ? `That is "${esc(e.name)}" in the registry.` : "No rule with this hash is in the registry."} <a href="#/v/${esc(name)}">Open its verdict</a></p>`;
+      }
+    } catch (e) {
+      html = `<p class="st no">Couldn't read ENS right now (${esc((e as Error).message)}). Try again in a minute.</p>`;
+    }
+    if (id === n && out.isConnected) out.innerHTML = html;
+  });
+}
+
 export async function renderVerify(app: HTMLElement) {
   app.innerHTML =
     `<h1>Verify</h1><p class="lead">Every claim Verdict makes, with the proof to open. Each proof is read live from Hedera and Sepolia when this page loads.</p>` +
     `<table class="kv gate"><tbody>` +
     CLAIMS.map((c) => `<tr><th scope="row">${esc(c.claim)}</th><td><div data-slot="${c.id}" aria-live="polite"><span class="loading">Reading...</span></div></td></tr>`).join("") +
-    `</tbody></table>`;
+    `</tbody></table>` +
+    `<h2>Look up a rule by name</h2><p class="lead">Type a rule's ENS name. Verdict resolves its <code>verdict.rule</code> record on Sepolia, checks that it fits the name, and finds the rule.</p>` +
+    `<form id="name-form"><label>ENS name<input id="name-in" value="${esc(ruleName(GATE.ensRuleHash))}" autocomplete="off" spellcheck="false" autocapitalize="off"></label>` +
+    `<button type="submit" class="primary">Resolve</button></form><div id="name-out" aria-live="polite"></div>`;
+  wireLookup(app.querySelector("#name-form")!, app.querySelector("#name-in")!, app.querySelector("#name-out")!);
   // Looked up once, so a later load of #/verify can never receive this load's writes.
   const slots = new Map(CLAIMS.map((c) => [c.id, app.querySelector<HTMLElement>(`[data-slot="${c.id}"]`)!]));
   const slot = (id: string) => slots.get(id)!;
@@ -43,7 +76,7 @@ export async function renderVerify(app: HTMLElement) {
   };
   const agentEns = slot("agent-ens");
   const ruleEns = slot("rule-ens");
-  const name = ruleName(GATE.ruleHash);
+  const name = ruleName(GATE.ensRuleHash);
 
   // ENS and ERC-8004 reads run in parallel with the Hedera ones.
   const tasks: Promise<void>[] = [];
@@ -81,15 +114,9 @@ export async function renderVerify(app: HTMLElement) {
 
   tasks.push(
     (async () => {
-      let agentId = "";
-      try {
-        agentId = ((await (await fetch("./ens.json")).json()) as { agentId?: string }).agentId ?? "";
-      } catch {
-        /* handled below */
-      }
-      const ok = /^\d+$/.test(agentId);
-      put("erc", ok ? link(erc8004Url(agentId), `Agent id ${agentId} on Etherscan`) : fail("the agent id"));
-      if (agentEns.isConnected) await fillAgentEns(agentEns, AGENT_NAME, AGENT_KEYS, ok ? agentId : "", undefined, "");
+      // The agent id comes from the ENSIP-25 record key on agent.verdict.eth, not from this site.
+      const r = (await fillAgentEns(agentEns, AGENT_NAME, AGENT_KEYS, ""))?.registration;
+      put("erc", r && !(r instanceof Error) ? link(erc8004Url(r.agentId, r.registry), `Agent id ${r.agentId} on Etherscan, read from ${AGENT_NAME}`) : fail("the agent id"));
     })(),
   );
 
@@ -99,12 +126,11 @@ export async function renderVerify(app: HTMLElement) {
     })(),
   );
 
-  put(
-    "gate",
-    [
-      link(`${ETHERSCAN}/address/${GATE.address}`, "Gate contract"),
-      ...GATE.swaps.map((s) => link(`${ETHERSCAN}/tx/${s.tx}`, s.label)),
-    ].join("<br>"),
+  tasks.push(
+    (async () => {
+      const swaps = await loadGate().then((g) => g.swaps, () => []);
+      put("gate", [link(`${ETHERSCAN}/address/${GATE.address}`, "Gate contract"), ...swaps.map((s) => txLink(s.tx, s.label))].join("<br>"));
+    })(),
   );
 
   await Promise.all(tasks);

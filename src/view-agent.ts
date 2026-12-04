@@ -340,16 +340,8 @@ export async function renderAgent(app: HTMLElement) {
   void mountRun(document.getElementById("run-box")!);
   const box = document.getElementById("log")!;
   const slot = document.getElementById("agent-ens")!;
-  // The identity block loads on its own; the log never waits for ens.json.
-  void (async () => {
-    let agentId = "";
-    try {
-      agentId = ((await (await fetch("./ens.json")).json()) as { agentId?: string }).agentId ?? "";
-    } catch {
-      /* the id row is left out */
-    }
-    if (slot.isConnected) await fillAgentEns(slot, AGENT_NAME, AGENT_KEYS, /^\d+$/.test(agentId) ? agentId : "");
-  })();
+  // The identity block loads on its own, all of it read live from ENS; the log never waits for it.
+  void fillAgentEns(slot, AGENT_NAME, AGENT_KEYS);
   const tbox = document.getElementById("trades")!;
   let tradesStarted = false;
   try {

@@ -100,12 +100,16 @@ export class Sender {
     }
   }
 
-  async send(to: string, data: string, label: string, value = 0n): Promise<{ hash: string; logs: { address: string; topics: string[]; data: string }[] }> {
+  /**
+   * `gas` skips the simulation and sends with that limit; a mined revert then returns ok: false instead of throwing
+   * (used to put a refused gate swap on-chain on purpose).
+   */
+  async send(to: string, data: string, label: string, value = 0n, gas?: bigint): Promise<{ hash: string; ok: boolean; logs: { address: string; topics: string[]; data: string }[] }> {
     const key = this.key;
     if (typeof key !== "string") throw new Error(`${label}: no key, simulate only`);
     const estimate = () => rpc("eth_estimateGas", [{ from: this.address, to, data, value: "0x" + value.toString(16) }]);
     // The public RPC is load-balanced: a node may not have the previous tx yet, so one failed estimate is retried after 6 s.
-    const est = BigInt(await estimate().catch(() => new Promise<string>((r) => setTimeout(() => r(estimate()), 6000))));
+    const limit = gas ?? (BigInt(await estimate().catch(() => new Promise<string>((r) => setTimeout(() => r(estimate()), 6000)))) * 12n) / 10n;
     const [nonce, base, tip] = await Promise.all([
       rpc("eth_getTransactionCount", [this.address, "pending"]),
       rpc<{ baseFeePerGas: string }>("eth_getBlockByNumber", ["latest", false]),
@@ -113,7 +117,7 @@ export class Sender {
     ]);
     const maxPriorityFeePerGas = BigInt(tip);
     const raw = signTx(
-      { nonce: Number(nonce), maxPriorityFeePerGas, maxFeePerGas: BigInt(base.baseFeePerGas) * 2n + maxPriorityFeePerGas, gas: (est * 12n) / 10n, to, data, value },
+      { nonce: Number(nonce), maxPriorityFeePerGas, maxFeePerGas: BigInt(base.baseFeePerGas) * 2n + maxPriorityFeePerGas, gas: limit, to, data, value },
       key,
     );
     const hash = await rpc("eth_sendRawTransaction", [raw]);
@@ -121,9 +125,10 @@ export class Sender {
       await new Promise((r) => setTimeout(r, 3000));
       const rc = await rpc<{ status: string; logs: { address: string; topics: string[]; data: string }[] } | null>("eth_getTransactionReceipt", [hash]);
       if (rc) {
-        if (rc.status !== "0x1") throw new Error(`${label} reverted: ${ETHERSCAN}/tx/${hash}`);
-        console.log(`${label}: ${ETHERSCAN}/tx/${hash}`);
-        return { hash, logs: rc.logs };
+        const ok = rc.status === "0x1";
+        if (!ok && !gas) throw new Error(`${label} reverted: ${ETHERSCAN}/tx/${hash}`);
+        console.log(`${label}${ok ? "" : " (reverted on-chain)"}: ${ETHERSCAN}/tx/${hash}`);
+        return { hash, ok, logs: rc.logs };
       }
     }
     throw new Error(`${label}: no receipt after 3 min, ${ETHERSCAN}/tx/${hash}`);
