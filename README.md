@@ -83,7 +83,52 @@ Where the Uniswap integration lives:
 - Tests on v4-core's `Deployers`: [`contracts/test/VerdictGate.t.sol`](contracts/test/VerdictGate.t.sol), plus a Sepolia fork test, [`contracts/test/DemoFork.t.sol`](contracts/test/DemoFork.t.sol).
 - Developer feedback for Uniswap: [`FEEDBACK.md`](FEEDBACK.md).
 
-The same rule is on ENS: `verdict.eth` on Sepolia has text records `verdict.rule` (the hash), `verdict.result`, `verdict.hedera`, `verdict.gate` and `url`, so anyone can look the verdict up by name (`contracts/script/Ens.s.sol`).
+## ENS (Sepolia, ENSv2)
+
+ENS is how anyone finds and checks Verdict's agent and rules: a name per rule and one for the agent, all under `verdict.eth`.
+
+| Name | Resolver | Records |
+|---|---|---|
+| `verdict.eth` | `VerdictText` (ours, owner-only) | `verdict.rule`, `verdict.result`, `verdict.hedera`, `verdict.gate`, `url`, `description` for the forward-test rule |
+| `r-<first 8 hex of the hash>.verdict.eth`, one per registered rule | shared PermissionedResolver | the same six keys for that rule |
+| `agent.verdict.eth`, the Verdict agent | its own PermissionedResolver | below |
+
+Agent records:
+
+- ENSIP-26: `agent-context` (what it does, in words) and `agent-endpoint[web]` (the live site).
+- ENSIP-25: `agent-registration[<ERC-7930 address of the ERC-8004 registry>][<agentId>] = "1"`. The ERC-8004 Identity Registry on Sepolia is `0x8004A818BFB912233c491871b3d84c89A494BD9e` ([erc-8004-contracts](https://github.com/erc-8004/erc-8004-contracts)). The agent's registration file names `agent.verdict.eth` as its ENS service, so the link holds both ways.
+- ENSIP-31: data record `payment-preference`, USDC on Sepolia then native Sepolia ETH (ERC-7930 addresses, concatenated). `addr` (coin type 60) is the agent's wallet.
+- ENSIP-28: data records `accounts[11155111]` and `accounts[11155111][<agent address>]`, the agent's account with its own EIP-712 consent signature, published by the agent (`publishAgentConsent`).
+- Written by the agent itself: `agent.decision` (latest decision) and `agent.hcs` (its Hedera Consensus Service reference).
+
+How the names are made. ENSv2 gives each name its own registry. `verdict.eth` gets a `UserRegistry` proxy (official implementation, deployed through ENS's `VerifiableFactory`) as its subregistry via `ETHRegistry.setSubregistry`; subnames are `register(label, owner, registry, resolver, roles, expiry)` calls on it. The UniversalResolver walks root, `.eth`, `verdict.eth`'s subregistry, then the subname's resolver. Sources: [docs.ens.domains/learn/deployments](https://docs.ens.domains/learn/deployments) and contracts-v2 (`UserRegistry.sol`, `IStandardRegistry.sol`, `PermissionedResolver.sol`, commit `07e55a0`).
+
+Delegation (Enhanced Access Control). `PermissionedResolver` grants roles per record key: `grantSetterRoles(setText(name, "agent.decision", ""), agent)` gives the agent `ROLE_SET_TEXT` for that key only. Since a key role would apply to every name in one resolver, `agent.verdict.eth` has a resolver of its own. Result: the agent's key can write `agent.decision`, `agent.hcs` and its two consent records on its own name, and nothing else: not `agent-context`, not `addr` or `payment-preference`, not a rule name. The owner keeps the admin roles and can revoke.
+
+Scripts:
+
+- `scripts/ens-sync.ts` (vite-node): reads `public/registry.json`, checks every registered rule on the Hedera mirror, computes its forward result with the site's own code, and writes only records that differ. It also makes the subregistry, the resolvers, the agent name, its ERC-8004 entry and the delegation. `--dry-run` simulates every transaction (`eth_estimateGas`) and sends nothing; `--dry-run --owner=<address>` needs no key; `status` prints every name's live records and which keys the agent may write; `--rpc=<url>` points it at a local anvil fork.
+
+  ```
+  PRIVATE_KEY=... HEDERA_ENV_FILE=<agent env file> npx vite-node scripts/ens-sync.ts
+  ```
+
+  The owner key is `PRIVATE_KEY` (or `ENS_ENV_FILE`, a file holding it). The agent's EVM address is the address of its Hedera ECDSA key (`HEDERA_PRIVATE_KEY` in `HEDERA_ENV_FILE`), the same key that signs its swaps and HCS posts, so one key is the agent on both chains; `AGENT_ADDRESS` overrides it. With the agent key at hand the script also tops the agent up with 0.002 Sepolia ETH when it is nearly empty, then the agent itself publishes its ENSIP-28 consent and, once `public/agent.json` exists, its HCS topic in `agent.hcs`.
+
+- `scripts/ens-write.ts` exports `updateAgentRecords(agentKey, { "agent.decision": ..., "agent.hcs": ... })` for the Hedera agent to call after each decision, and `publishAgentConsent(agentKey)`. Addresses it creates are saved in `public/ens.json`.
+- `scripts/evm.ts`: EIP-1559 signing with `@noble/curves` and plain JSON-RPC, no ethers or viem.
+
+On the site, `src/ens.ts` reads names live in the browser: `resolveTexts(name, keys)` sends one batched JSON-RPC request of `UniversalResolver.resolve(dnsName, text(node, key))` calls to a public Sepolia RPC. Each verdict page of a registered rule shows its name and records; the Registry page shows `verdict.eth`'s.
+
+On Sepolia now (4 Dec 2026): subregistry `0x039c0f30aa4c315b959ba0f0bbd9863685a26b4e`, rules resolver `0x15b7fda0aa7cb4711896ec287a59f12edce3eb88`, agent resolver `0x0a8053469532308f4d916b1b07d1b0058e836a5a`, ERC-8004 agent id 11602, agent `0x6c859a580bd3d7b80311f6c1cbe035606722b31b` (all in `public/ens.json`). Fork test of the subname and delegation flow: `contracts/test/EnsSubnameFork.t.sol`.
+
+Check it yourself:
+
+```
+npx vite-node scripts/ens-sync.ts status
+```
+
+or open `https://sepolia.app.ens.domains/agent.verdict.eth?tab=records`, or call the UniversalResolver as in `contracts/README.md`.
 
 ## Verdict agent (Hedera testnet)
 
@@ -146,13 +191,14 @@ browser (static site, Cloudflare Pages)
   rule builder / JSON box ──> validate ──> canonical JSON ──> SHA-256 hash
   Binance public klines (or saved candles) ──> backtest ──> 1,000 seeded twins ──> verdict
   registry page ──> Hedera mirror node (re-hash and compare)
-                └─> links to Sepolia Etherscan and the ENS app (gate, verdict.eth)
+                ├─> Sepolia JSON-RPC: ENS records of verdict.eth and r-<hash>.verdict.eth, live
+                └─> links to Sepolia Etherscan (gate)
 
 Cloudflare Pages Function  /api/idea ──> Claude ──> same validator ──> rule JSON
 Hedera testnet             topic 0.0.11720065: rule hash + test window, timestamped
                            Verdict agent: SaucerSwap swaps + a decision topic (public/agent.json)
 Sepolia                    VerdictGate (Uniswap v4 hook): only PASS rules may swap
-                           verdict.eth: the forward rule's hash, result and Hedera ref
+                           verdict.eth + subnames: rules (r-<hash>) and the agent (agent.)
 ```
 
 The browser does all the testing. The servers only hold what has to be trusted by someone else: a timestamp (Hedera), a swap rule (the gate) and a public name (ENS).
@@ -191,7 +237,9 @@ The browser does all the testing. The servers only hold what has to be trusted b
 - `src/histogram.ts`: SVG histogram of twin returns.
 - `src/registry.ts`: registry loading and hash verification.
 - `src/hedera.ts`: registry message format and the mirror node check (no SDK).
-- `src/onchain.ts`: the gate's Sepolia addresses and demo swap tx, and the "On-chain gate" section of the Registry page.
+- `src/onchain.ts`: the gate's Sepolia addresses and demo swap tx, the "On-chain gate" section of the Registry page, and the live ENS blocks.
+- `src/ens.ts`: namehash, DNS encoding, minimal ABI and live ENS reads over JSON-RPC.
+- `scripts/ens-sync.ts`, `scripts/ens-write.ts`, `scripts/evm.ts`: ENS names, records and agent delegation on Sepolia.
 - `functions/api/idea.ts`: the AI helper, a Cloudflare Pages Function. It sends the idea to Claude with a fixed JSON schema, then runs the answer through the same validator as a hand-written rule, so the model can never produce a rule the app would not accept. `src/idea.ts` holds the prompt, schema and checks.
 - `scripts/register.ts`: Hedera registration.
 - `src/agent.ts`, `src/view-agent.ts`, `scripts/agent.ts`: the Verdict agent (decision logic and limits, the Agent page, the runner). The SDK is used only in scripts.
@@ -207,5 +255,4 @@ The rule format and validator, the hash, the backtester, the twin test and verdi
 
 ## Roadmap
 
-- An ENS subname for every registered rule (today one name, `verdict.eth`, for the forward-test rule).
 - Uniswap v4 gate on mainnet; today it runs on Sepolia (#8).

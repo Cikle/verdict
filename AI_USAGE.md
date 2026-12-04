@@ -11,6 +11,8 @@ In the product: the AI helper on the test page (functions/api/idea.ts) calls Cla
 
 On-chain: the Uniswap v4 hook in contracts/ (VerdictGate, its forge tests and deploy script) was drafted with the AI assistant and reviewed by a separate AI review pass. The Sepolia demo script (contracts/script/Demo.s.sol), its fork test and the "On-chain gate" section on the Registry page were drafted the same way, as were the ENS script (contracts/script/Ens.s.sol), the VerdictText resolver and their tests.
 
+ENS agent names: the ENSv2 subname setup, the agent's delegated records and the live ENS reads (scripts/ens-sync.ts, scripts/ens-write.ts, scripts/evm.ts, src/ens.ts and their tests) were drafted with the AI assistant from the ENSIP-25/26/28/31 drafts and the contracts-v2 source.
+
 The Verdict agent (scripts/agent.ts) asks Claude (claude-sonnet-5-5) for buy, sell or hold on each rule; its answer is validated and clamped in code (src/agent.ts) before any testnet swap, and the agent's code was drafted with the AI assistant like the rest.
 
 The author directed the work and reviewed every change before it was merged.

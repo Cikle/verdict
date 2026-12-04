@@ -61,7 +61,7 @@ describe("on-chain gate section", () => {
     const html = gateHtml(GATE);
     expect(html.match(/sepolia\.etherscan\.io\/tx\//g)).toHaveLength(3);
     expect(html.indexOf(GATE.swaps[1]!.tx)).toBeGreaterThan(html.indexOf(GATE.swaps[0]!.tx));
-    expect(gateHtml(GATE)).toContain("https://sepolia.app.ens.domains/verdict.eth?tab=records");
+    expect(html).toContain('data-ens="verdict.eth"');
   });
 });
 

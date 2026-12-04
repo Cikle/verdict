@@ -38,6 +38,8 @@ for (const [w, tag] of [[1440, "desk"], [390, "phone"]]) {
   await page.goto(url + "#/registry");
   await page.waitForSelector("table.list tbody a");
   console.log(tag, "registry ms:", Date.now() - t0, "rows", await page.locator("table.list tbody tr").count(), "overflow", await over());
+  await page.waitForSelector(".ens-live table, .ens-live .muted", { timeout: 20000 });
+  console.log(tag, "verdict.eth live rows:", await page.locator(".ens-live tr").count(), "overflow", await over());
   await page.screenshot({ path: `shot-${tag}-registry.png`, fullPage: true });
 
   await page.click("table.list tbody tr a");
@@ -45,6 +47,13 @@ for (const [w, tag] of [[1440, "desk"], [390, "phone"]]) {
   await page.waitForTimeout(1500);
   console.log(tag, "verdict page:", await page.textContent("h1"), "overflow", await over());
   await page.screenshot({ path: `shot-${tag}-verdict.png`, fullPage: true });
+
+  // Registered rule: its ENS name, read live from Sepolia
+  await page.goto(url + "#/v/2b56d5431ba524de7fb9545b116f43a13543819e46bbd93f0b6197a34b9e7846");
+  await page.waitForSelector("#ens-name table, #ens-name .muted", { timeout: 20000 });
+  console.log(tag, "ens block:", (await page.textContent("#ens-name"))?.slice(0, 120), "overflow", await over());
+  await page.locator("#ens-name").scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `shot-${tag}-ens.png` });
 
   await page.goto(url + "#/agent");
   await page.waitForSelector("#log table, #log .err, #log p:not(.loading)");

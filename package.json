@@ -17,6 +17,8 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",
-    "@hashgraph/sdk": "^2.81.0"
+    "@hashgraph/sdk": "^2.81.0",
+    "@noble/curves": "1.8.1",
+    "@noble/hashes": "1.7.1"
   }
 }

@@ -1,4 +1,6 @@
 import { BAR_MS, fetchCandles } from "./data";
+import { RULE_KEYS, ruleName } from "./ens";
+import { fillEns } from "./onchain";
 import { describe } from "./describe";
 import { explain } from "./explain";
 import { errorList, esc, hashChip, pc, table, verdictHtml } from "./format";
@@ -85,6 +87,7 @@ function entryHtml(e: RegistryEntry): string {
       ["Window", windowText(e)],
       ["Registered", registeredText(e)],
     ]) +
+    (e.hedera ? `<div id="ens-name" aria-live="polite"></div>` : "") +
     `<h2>Rule hash</h2><p>${hashChip(e.hash)}</p><p class="hashfull">${e.hash}</p>` +
     `<h2>Rule JSON</h2><pre>${esc(JSON.stringify(e.rule, null, 2))}</pre>`;
   return head + `<div id="fwd" aria-live="polite">${verdict}</div>` + body;
@@ -143,6 +146,7 @@ export async function renderVerdict(app: HTMLElement, hash: string) {
   if (entry?.hedera) {
     wireChain(entry);
     void fillForward(entry, document.getElementById("fwd")!);
+    void fillEns(document.getElementById("ens-name")!, ruleName(entry.hash), RULE_KEYS);
   }
   document.getElementById("verify")!.addEventListener("click", async () => {
     const res = await verifyRuleText((document.getElementById("verify-text") as HTMLTextAreaElement).value, hash);

@@ -1,3 +1,4 @@
+import { resolveTexts } from "./ens";
 import { esc, hashChip } from "./format";
 
 /** VerdictGate (Uniswap v4 hook) on Sepolia, see contracts/README.md. */
@@ -28,8 +29,31 @@ export function gateHtml(g = GATE): string {
     row("Gate contract", ext(`${ETHERSCAN}/address/${g.address}`, g.address)) +
     row("PASS wallet", ext(`${ETHERSCAN}/address/${g.passStrategy}`, g.passStrategy)) +
     row("Rule", hashChip(g.ruleHash, `#/v/${g.ruleHash}`)) +
-    row("ENS name", ext(`https://sepolia.app.ens.domains/${g.ens}?tab=records`, g.ens)) +
     g.swaps.map((s) => row(s.label, ext(`${ETHERSCAN}/tx/${s.tx}`, `${s.tx.slice(0, 10)}… on Etherscan`))).join("") +
-    `</tbody></table>`
+    `</tbody></table>` +
+    `<div class="ens-live" data-ens="${esc(g.ens)}" aria-live="polite"></div>`
   );
+}
+
+const ensApp = (name: string) => `https://sepolia.app.ens.domains/${name}?tab=records`;
+
+/** An ENS name and its records as read from Sepolia; `records` null while loading, Error if the read failed. */
+export function ensHtml(name: string, records: Record<string, string> | null | Error, heading = "Name"): string {
+  const head = `<h2>${esc(heading)}</h2><p class="lead">${ext(ensApp(name), name)} on ENS (Sepolia). Records resolved live from Sepolia through the ENS UniversalResolver, not copied from this site.</p>`;
+  if (records === null) return head + `<p class="loading">Reading ${esc(name)} from Sepolia...</p>`;
+  if (records instanceof Error) return head + `<p class="muted">Couldn't read ENS right now (${esc(records.message)}). Try again in a minute; this says nothing about the records.</p>`;
+  const set = Object.entries(records).filter(([, v]) => v);
+  if (set.length === 0) return head + `<p class="muted">This name has no records yet.</p>`;
+  const val = (v: string) => (/^https:\/\/[^\s"<>]+$/.test(v) ? ext(v, v) : esc(v));
+  return head + `<table class="kv gate"><tbody>${set.map(([k, v]) => `<tr><th scope="row"><code>${esc(k)}</code></th><td>${val(v)}</td></tr>`).join("")}</tbody></table>`;
+}
+
+/** Fills `slot` with the name's live records. */
+export async function fillEns(slot: HTMLElement, name: string, keys: readonly string[], heading = "Name", read = resolveTexts) {
+  slot.innerHTML = ensHtml(name, null, heading);
+  try {
+    slot.innerHTML = ensHtml(name, await read(name, keys), heading);
+  } catch (e) {
+    slot.innerHTML = ensHtml(name, e as Error, heading);
+  }
 }

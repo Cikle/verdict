@@ -116,6 +116,10 @@ cast call 0xeEeEEEeE14D718C2B47D9923Deab1335E144EeEe "resolve(bytes,bytes)(bytes
 
 Fork test of both steps: `forge test --root contracts --match-contract EnsFork --fork-url https://ethereum-sepolia-rpc.publicnode.com`.
 
+Subnames (`agent.verdict.eth`, `r-<hash8>.verdict.eth`) need no contract of ours: they use the official ENSv2 Sepolia deployments (UserRegistry proxy as `verdict.eth`'s subregistry, PermissionedResolver proxies through `VerifiableFactory` `0xda70306c98e97ece36f997a21368e53298572991`). `scripts/ens-sync.ts` sends those calls; see the ENS section of the top-level README.
+
+Fork test of that flow (subname under `verdict.eth` resolving through the UniversalResolver; an agent granted setter roles for `agent.decision` writes it and is refused on `description`): `forge test --root contracts --match-contract EnsSubnameFork --fork-url https://ethereum-sepolia-rpc.publicnode.com`.
+
 ## Deploy
 
 ```
