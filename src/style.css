@@ -143,34 +143,29 @@ select:focus-visible, textarea:focus-visible, input:focus-visible { outline-offs
 .hash { font: 13px var(--mono); color: var(--muted); overflow-wrap: anywhere; margin: 0 0 16px; }
 
 /* Liquid chrome: only the verdict word. */
+/* Each chrome-*.svg is a diagonal multi-band gradient bent by feTurbulence + feDisplacementMap,
+   clipped to the real text, so the word stays selectable while the reflections flow. */
 .chrome {
-  --c1: #fbfcfd; --c2: #b4bac3; --c3: #464b53; --c4: #e3e6ea; --c5: #7c828c;
   color: transparent;
-  background-image:
-    linear-gradient(100deg, transparent 42%, #ffffffee 50%, transparent 58%),
-    linear-gradient(180deg, var(--c1) 4%, var(--c2) 40%, var(--c3) 51%, var(--c4) 55%, var(--c5) 80%, var(--c1) 100%);
-  background-size: 300% 100%, 100% 100%;
-  background-position: 100% 0, 0 0;
-  background-repeat: no-repeat;
+  background: url(./chrome-luck.svg) 0 0 / 100% 100% no-repeat;
   -webkit-background-clip: text;
   background-clip: text;
-  filter: drop-shadow(0 1px 0 #000a);
-  animation: sweep 1.2s cubic-bezier(0.3, 0.6, 0.2, 1) 0.15s 1 both;
 }
-@keyframes sweep { from { background-position: 0% 0, 0 0; } to { background-position: 100% 0, 0 0; } }
-.v-pass { --c1: #f4fdf7; --c2: #b2dcc2; --c3: #34503f; --c4: #d9f0e1; --c5: #75a088; }
-.v-fail { --c1: #fff5f4; --c2: #e6b5b0; --c3: #5c3532; --c4: #f6dcd9; --c5: #a87571; }
-.v-none { --c1: #c4c7cc; --c2: #8a8f97; --c3: #3a3e45; --c4: #a7acb3; --c5: #60656d; }
+.v-pass { background-image: url(./chrome-pass.svg); }
+.v-fail { background-image: url(./chrome-fail.svg); }
+.v-none { background-image: url(./chrome-none.svg); }
 .vtag {
   display: inline-block;
   font: 500 13px/1.3 var(--text);
   padding: 3px 7px;
   border: 1px solid var(--line-2);
   border-radius: 4px;
-  animation: none;
-  background-position: 100% 0, 0 0;
-  filter: none;
 }
+/* Small labels stay flat: the liquid SVG over a 20px box vanishes on the dark background. */
+.vtag.chrome { background: none; color: #eef1f5; }
+.vtag.v-pass { color: #b2dcc2; }
+.vtag.v-fail { color: #e6b5b0; }
+.vtag.v-none { color: #c4c7cc; }
 .tag { font: 500 13px var(--text); border: 1px solid var(--line-2); border-radius: 4px; padding: 1px 6px; color: var(--muted); vertical-align: middle; }
 h1 .tag { position: relative; top: -0.4em; }
 
@@ -208,7 +203,7 @@ table.list thead th:last-child { text-align: right; padding-right: 0; }
 .sk { display: inline-block; height: 10px; width: 70%; border-radius: 3px; background: #ffffff0d; vertical-align: middle; }
 
 @media (prefers-reduced-motion: reduce) {
-  .chrome, .hist .bars rect { animation: none; }
+  .hist .bars rect { animation: none; }
   button { transition: none; }
 }
 @media (max-width: 640px) {
