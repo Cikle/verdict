@@ -272,7 +272,7 @@ Critic topic `0.0.11735621`: https://hashscan.io/testnet/topic/0.0.11735621. Fir
 
 One ECDSA key is the agent on Hedera and Sepolia (see the ENS section), and the two identities point at each other:
 
-- ERC-8004 agent 11602 on Sepolia: its registration file lists the Hedera account as a CAIP-10 id (`hedera:testnet:0.0.11702593`) and both HCS topics (decision log and critic) as services. Set by `scripts/ens-sync.ts`, 4 Dec 2026: https://sepolia.etherscan.io/tx/0x60a6a3efae4efc65cff565bab45c2d0799c746583cead24966f41cf73f56fb1a
+- ERC-8004 agent 11602 on Sepolia: its registration file lists the Hedera account as a CAIP-10 id (`hedera:testnet:0.0.11702593`) and both HCS topics (decision log and critic) as services. Set by `scripts/ens-sync.ts`, 4 Dec 2026: https://sepolia.etherscan.io/tx/0xee414f48a3a3d25e69183bd113a2ae536297105d3bc59aa9e132824d438d123f
 - Hedera account `0.0.11702593`: its memo is `erc8004:eip155:11155111:0x8004A818BFB912233c491871b3d84c89A494BD9e#11602` (registry as CAIP-10, then the agent id). Set by `npx vite-node scripts/identity.ts --once`: https://hashscan.io/testnet/transaction/1796422674.255945103. This memo format is ours, not a standard.
 
 Not done: an HCS-14 Universal Agent ID. HCS-14 is a draft, and it has no field for an ERC-8004 agent id, so a UAID would add a third id without linking the two we have.
