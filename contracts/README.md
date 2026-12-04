@@ -90,7 +90,7 @@ forge test --root contracts --match-contract DemoFork --fork-url http://127.0.0.
 ```
 export POOL_MANAGER=<address below>
 export PRIVATE_KEY=<deployer key>   # read by forge only; this account becomes the owner
-forge script script/Deploy.s.sol --root contracts --rpc-url <testnet RPC> --broadcast
+forge script contracts/script/Deploy.s.sol --root contracts --rpc-url <testnet RPC> --broadcast
 ```
 
 The script mines a salt for the standard CREATE2 deployer (`0x4e59b44847b379578588920cA78FbF26c0B4956C`) and checks the deployed address. Then create a pool whose `hooks` field is the printed address.
