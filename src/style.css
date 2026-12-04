@@ -142,6 +142,10 @@ select:focus-visible, textarea:focus-visible, input:focus-visible { outline-offs
 .robust-box table.list { margin-top: 8px; }
 #robust-out { margin-top: 16px; }
 .robust-box td.n { white-space: normal; }
+.luck { border-top: 1px solid var(--line); padding: 12px 0; }
+.luck p { margin: 0 0 10px; }
+.luck-count { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.luck button { margin: 0; }
 .about { padding-top: 12px; }
 .about p { margin: 0 0 14px; }
 .hash { font: 13px var(--mono); color: var(--muted); overflow-wrap: anywhere; margin: 0 0 16px; }
