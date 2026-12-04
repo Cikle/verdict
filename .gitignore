@@ -3,3 +3,6 @@ dist
 *.log
 .env*
 shot-*.png
+contracts/out
+contracts/cache
+contracts/broadcast
