@@ -136,12 +136,13 @@ const decisionLine = (d: Decision) =>
 
 let lastFacts: Facts | null = null;
 
-async function runAgent(t: Target, ol: HTMLElement, buttons: HTMLButtonElement[]) {
+async function runAgent(t: Target, ol: HTMLElement, buttons: HTMLButtonElement[], pick: HTMLSelectElement) {
   const now = Date.now();
   ol.innerHTML = "";
   document.getElementById("force-out")!.innerHTML = "";
   lastFacts = null;
   for (const b of buttons) b.disabled = true;
+  pick.disabled = true;
   let s = addStep(ol, "Fetch candles");
   try {
     let k: Candle[] = [];
@@ -151,8 +152,9 @@ async function runAgent(t: Target, ol: HTMLElement, buttons: HTMLButtonElement[]
       s.done(`<p>Registered rule: judged on candles since ${esc(t.entry.registered_at!.slice(0, 10))}.</p>`);
       s = addStep(ol, "Forward test");
       await paint();
-      ({ verdict, percentile, trades, note } = forwardFacts(await forwardResult(t.entry, now), await forwardTrades(t.entry, now), t.entry, now));
-      s.done(`<p>${verdictTag(verdict)} <span class="muted">${esc(trades ? `${pc(percentile)} of twins beaten, ${trades} trades. ${note}` : note)}</span></p>`);
+      const fr = await forwardResult(t.entry, now);
+      ({ verdict, percentile, trades, note } = forwardFacts(fr, fr ? 0 : await forwardTrades(t.entry, now), t.entry, now));
+      s.done(`<p>${verdictTag(verdict)} <span class="muted">${esc(verdict === "NOT ENOUGH TRADES" ? `${trades} trades. ${note}` : `${pc(percentile)} of twins beaten, ${trades} trades. ${note}`)}</span></p>`);
     } else {
       k = await windowCandles(t.rule, now);
       s.done(`<p>${k.length} ${esc(t.rule.timeframe)} bars of ${esc(t.rule.asset)} from Binance, ${esc(t.rule.window.start.slice(0, 10))} to ${esc(day(Math.min(Date.parse(t.rule.window.end), now)))}.</p>`);
@@ -207,6 +209,9 @@ async function runAgent(t: Target, ol: HTMLElement, buttons: HTMLButtonElement[]
     s.fail((e as Error).message);
   } finally {
     buttons[0]!.disabled = false;
+    pick.disabled = false;
+    // The picker was locked during the run, so the facts still match the picked rule.
+    buttons[1]!.disabled = !lastFacts;
   }
 }
 
@@ -240,7 +245,7 @@ async function mountRun(box: HTMLElement) {
   const go = document.getElementById("run-go") as HTMLButtonElement;
   const force = document.getElementById("run-force") as HTMLButtonElement;
   const pick = document.getElementById("run-rule") as HTMLSelectElement;
-  go.addEventListener("click", () => void runAgent(targets[Number(pick.value)]!, document.getElementById("run-steps")!, [go, force]));
+  go.addEventListener("click", () => void runAgent(targets[Number(pick.value)]!, document.getElementById("run-steps")!, [go, force], pick));
   pick.addEventListener("change", () => {
     lastFacts = null; // the facts belong to the rule that ran; force needs a new run
     force.disabled = true;
