@@ -65,12 +65,19 @@ Only if time is left over at the end: change both 50s to 20, click Run. FAIL, be
 
 1. Scroll to "On-chain gate" under the registry list.
 2. Say: "This Uniswap v4 hook on Sepolia lets a wallet swap only if its recorded verdict is PASS. This demo wallet was marked PASS to show the gate; the registered rule's own forward test runs until January."
-3. Click "See the swap on Etherscan": the PASS-marked wallet's swap went through. Click the "ENS name" link: the records tab of `verdict.eth` shows the rule hash and the result "open: forward test".
+3. Click "See the swap on Etherscan": the PASS-marked wallet's swap went through.
 4. Say: "A wallet marked FAIL gets NotPassed and the swap never happens." If asked, show the `cast call` and its revert from contracts/README.md.
 
-## 6. What's next (10 s)
+## 6. ENS names (20 s)
 
-Say: "Next, every rule gets its own ENS name and the gate moves from testnet to mainnet."
+1. Under the gate, "ENS name" shows the records of `verdict.eth`, read live from Sepolia in the browser.
+2. Open "BTC 1h trend" again: the "Name" block shows `r-2b56d543.verdict.eth` with the rule hash, result, Hedera topic and gate, also read live.
+3. Open `https://sepolia.app.ens.domains/agent.verdict.eth?tab=records`.
+4. Say: "Every rule and the agent have a name under verdict.eth. The agent's name links its ERC-8004 entry, says how to reach it and how to pay it. Its own key may only write its decision records; the owner keeps everything else."
+
+## 7. What's next (10 s)
+
+Say: "Next, the gate moves from testnet to mainnet."
 
 ## Pre-demo checklist
 
