@@ -1,4 +1,4 @@
-# Demo script (3 minutes)
+# Demo script (about 3:40, the limit is 4:00)
 
 Numbers below come from running these exact rules through the code on the saved BTC daily candles (2022-01-01 to 2024-12-31, the same Binance data a live download returns). The verdict is seeded from the rule hash, so it comes out the same every time.
 
@@ -28,6 +28,14 @@ Result: FAIL. 62 trades, rule return about +34%, beat only 43% of twins and ende
 
 Open the site on "Test a rule". Say: "Anyone can show you a backtest that looks great. If you try enough rules on the same price history, some will win by luck, and the chart can't tell you which. Verdict asks one question: does this rule beat random trading that behaves the same way?"
 
+## 1b. AI helper (20 s)
+
+1. In "Your idea", type: `Buy bitcoin after a big dip, sell when it recovers`. Click "Draft a rule".
+2. Say: "Ideas start in words. The helper turns them into an exact rule and asks when something is unclear, like how big a dip. Its answer goes through the same validator as a hand-written rule, so it can't invent a rule the app won't run."
+3. If it asks a question, answer it once and click "Answer and redraft". Then move on: the demo uses rule A below.
+4. Reload the page before section 2: the AI rule replaced the builder, and section 2 needs the defaults back.
+5. If it shows an error, skip 1b (about 20 s shorter) and go on with section 2. It only works on the live site, not on `npm run dev`.
+
 ## 2. Write a rule (40 s)
 
 1. Under "Candles", pick "Saved samples" (or leave "Live from Binance" if the network is good).
@@ -44,18 +52,20 @@ Open the site on "Test a rule". Say: "Anyone can show you a backtest that looks 
 4. Say: "The verdict is seeded by the rule's hash, so anyone running this rule gets the same answer."
 Only if time is left over at the end: change both 50s to 20, click Run. FAIL, beats 43% of twins.
 
-## 4. Verify box and registry (40 s)
+## 4. Verify box, registry and Hedera (60 s)
 
 1. Open "Registry" and then "Example: BTC trend with momentum" (hash starts `7c5f2ae7`).
 2. Say: "Every rule is frozen by its hash before it is tested, so nobody can quietly swap the rule afterwards."
 3. In the Verify box on that page, paste the rule JSON shown on the page and click Verify. It confirms the rule matches the hash. Then change one number and click Verify again: it says "No match" and shows the different hash.
 4. Say: "Spacing and key order don't matter. Any real change does."
+5. Back on "Registry", open "BTC 1h trend (forward test, Dec 2026)" (hash starts `2b56d543`). Click "Check on Hedera".
+6. Say: "This rule's hash was written to Hedera on 3 December, before its test window began. The network's timestamp proves the rule came first, so nobody can pick the winner after the fact."
 
 ## 5. On-chain gate (20 s)
 
 1. Scroll to "On-chain gate" under the registry list.
-2. Say: "This Uniswap v4 hook on Sepolia lets a wallet swap only if Verdict marked it PASS."
-3. Click "See the swap on Etherscan": the PASS wallet's swap went through. The "ENS name" row shows the same rule hash and result as text records on `verdict.eth`.
+2. Say: "This Uniswap v4 hook on Sepolia lets a wallet swap only if its recorded verdict is PASS. This demo wallet was marked PASS to show the gate; the registered rule's own forward test runs until January."
+3. Click "See the swap on Etherscan": the PASS-marked wallet's swap went through. Click the "ENS name" link: the records tab of `verdict.eth` shows the rule hash and the result "open: forward test".
 4. Say: "A wallet marked FAIL gets NotPassed and the swap never happens." If asked, show the `cast call` and its revert from contracts/README.md.
 
 ## 6. What's next (10 s)
