@@ -260,7 +260,7 @@ export function renderTest(app: HTMLElement) {
     <ol class="steps">
       <li>You write a rule, or Claude drafts one from your words.</li>
       <li>Verdict tests it against luck. To go live, its fingerprint (hash) is timestamped on Hedera, so nobody can change it later.</li>
-      <li>A PASS rule gets an ENS name, may swap through the Uniswap gate, and the agent trades it.</li>
+      <li>A live rule gets an ENS name. Once it earns a PASS, it may swap through the Uniswap gate and the agent may trade it.</li>
     </ol>
     <div class="try">
       <button id="try" type="button" class="primary">Try an example</button>
@@ -273,7 +273,7 @@ export function renderTest(app: HTMLElement) {
         See the <a href="#/registry">registry</a> and the <a href="#/agent">agent's log</a>.</li>
       <li><strong>Uniswap</strong>: a v4 hook (a small contract the pool calls before each swap) lets only wallets with a PASS rule swap.
         See the <a href="#/registry">gate and its two test swaps</a>.</li>
-      <li><strong>ENS</strong> gives every rule and the agent a name, like r-2b56d543.verdict.eth, that other agents can look up.
+      <li><strong>ENS</strong> gives every live rule and the agent a name, like r-2b56d543.verdict.eth, that other agents can look up.
         The agent's name also lists its MCP endpoint, the address AI tools use to ask Verdict questions.
         See <a href="#/v/r-2b56d543.verdict.eth">a rule's name</a> and <a href="#/agent">the agent's</a>.</li>
       <li>Everything above, with a link to the proof on-chain: <a href="#/verify">Verify</a>.</li>
