@@ -22,10 +22,16 @@ export interface Row {
 
 const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
-/** The period right after the window: same length, cut at `nowMs`. Null when it would hold under one bar. */
+/** True when candles fully cover [start, end): first bar at or before start, last bar reaches end. */
+export function covers(all: Candle[], start: number, end: number, bar: number): boolean {
+  return all.length > 1 && all[0]!.t <= start && all[all.length - 1]!.t >= end - bar;
+}
+
+/** The period right after the window: same length, cut at the start of the current (unfinished) bar. Null when it would hold under two bars. */
 export function nextWindow(rule: Rule, nowMs: number): { start: string; end: string } | null {
   const s = Date.parse(rule.window.end);
-  const end = Math.min(s + (s - Date.parse(rule.window.start)), nowMs);
+  const bar = BAR_MS[rule.timeframe];
+  const end = Math.min(s + (s - Date.parse(rule.window.start)), Math.floor(nowMs / bar) * bar);
   return end - s < BAR_MS[rule.timeframe] * 2 ? null : { start: new Date(s).toISOString(), end: new Date(end).toISOString() };
 }
 

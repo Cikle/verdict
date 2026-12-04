@@ -3,7 +3,7 @@ import {
   type Draft, type ListName,
 } from "./builder";
 import { BAR_MS, fetchCandles, fromFixture, sliceWindow, type Candle } from "./data";
-import { buildRow, robustChecks, ROBUST_ASSETS, SUMMARY_NOTE, summary, type Row } from "./robust";
+import { buildRow, covers, nextWindow, robustChecks, SUMMARY_NOTE, summary, type Row } from "./robust";
 import { describe } from "./describe";
 import { EXAMPLES } from "./examples";
 import { explain } from "./explain";
@@ -50,9 +50,7 @@ async function robustCandles(rule: Rule): Promise<Candle[]> {
   const s = saved && SAMPLES.find((x) => x.asset === rule.asset && x.timeframe === rule.timeframe);
   if (s) {
     const all = fromFixture((await s.load()).default);
-    const bar = BAR_MS[rule.timeframe];
-    if (all.length > 1 && all[0]!.t <= Date.parse(rule.window.start) + bar && all[all.length - 1]!.t >= Date.parse(rule.window.end) - 2 * bar)
-      return sliceWindow(all, rule.window);
+    if (covers(all, Date.parse(rule.window.start), Date.parse(rule.window.end), BAR_MS[rule.timeframe])) return sliceWindow(all, rule.window);
   }
   return sliceWindow(await fetchCandles(rule.asset, rule.timeframe, Date.parse(rule.window.start), Date.parse(rule.window.end)), rule.window);
 }
@@ -66,7 +64,8 @@ const rowHtml = (r: Row) =>
 
 async function checkRobustness(rule: Rule, out: HTMLElement, btn: HTMLButtonElement) {
   btn.disabled = true;
-  const checks = robustChecks(rule, Date.now());
+  const now = Date.now();
+  const checks = robustChecks(rule, now);
   const rows: Row[] = [];
   const status = (s: string) => (out.innerHTML = `<p class="loading">${esc(s)}</p>` + robustTable(rows));
   const robustTable = (rs: Row[]) =>
@@ -80,7 +79,7 @@ async function checkRobustness(rule: Rule, out: HTMLElement, btn: HTMLButtonElem
   out.innerHTML =
     `<p class="sentence">${esc(summary(rows))}</p><p class="muted">${esc(SUMMARY_NOTE)}</p>` +
     robustTable(rows) +
-    `<p class="muted">Same rule each time. Only the market or period changed, so each row has its own hash.${checks.length < ROBUST_ASSETS.length ? " No later period is shown: the window already reaches today." : ""}</p>`;
+    `<p class="muted">Same rule each time. Only the market or period changed, so each row has its own hash.${nextWindow(rule, now) === null ? " No later period is shown: the window already reaches today." : ""}</p>`;
   btn.disabled = false;
 }
 
