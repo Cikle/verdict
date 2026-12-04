@@ -9,6 +9,7 @@ import { EXAMPLES } from "./examples";
 import { errorList, esc, hashChip, pc, table, verdictTag } from "./format";
 import { ruleHash } from "./hash";
 import type { IdeaResponse, QA } from "./idea";
+import { EXAMPLE_ANSWER, EXAMPLE_DATE, EXAMPLE_FIRST, EXAMPLE_IDEA, EXAMPLE_SECOND } from "./idea-example";
 import { animateVerdict } from "./live";
 import type { Block, Rule, Timeframe } from "./rule";
 import { luckHtml, recordTested, resetTested } from "./luck";
@@ -195,6 +196,27 @@ async function askHelper(withAnswers: boolean) {
   }
 }
 
+/** Play the saved transcript in the helper's own layout. No request is made. */
+function showExample() {
+  const q = EXAMPLE_ANSWER.q;
+  const r = validateRule(EXAMPLE_SECOND.rule);
+  if (!r.ok) return;
+  asked = [];
+  answers = [];
+  $<HTMLTextAreaElement>("idea").value = EXAMPLE_IDEA;
+  $("idea-msg").innerHTML = "";
+  draft = ruleToDraft(r.rule);
+  saved = false;
+  drawInputs();
+  writeJson();
+  $("idea-out").innerHTML =
+    `<p class="muted">Saved example from ${EXAMPLE_DATE}, not a live call.</p>` +
+    `<p>${esc(EXAMPLE_FIRST.note)}</p>` +
+    `<h3>To sharpen it</h3>` +
+    `<label>${esc(q)}<input type="text" value="${esc(EXAMPLE_ANSWER.a)}" readonly></label>` +
+    `<p>${esc(EXAMPLE_SECOND.note)}</p><p class="muted">The rule is loaded below. Check it, then run the verdict.</p>`;
+}
+
 /** Put a rule into the builder and JSON box. */
 function loadExample(id: keyof typeof EXAMPLES, fromSaved: boolean) {
   const v = validateRule(EXAMPLES[id]);
@@ -249,7 +271,7 @@ export function renderTest(app: HTMLElement) {
     <p class="lead">Write the idea, or paste a video transcript. Claude drafts a rule in the format below and asks about anything unclear.
     You still check the rule before it runs.</p>
     <label>Your idea<textarea id="idea" rows="4" maxlength="3000" placeholder="Buy bitcoin after a big dip, sell when it recovers"></textarea></label>
-    <button id="draft" type="button">Draft a rule</button>
+    <div class="try"><button id="draft" type="button">Draft a rule</button><button id="see-example" type="button" class="plain">See an example</button></div>
     <div id="idea-msg" aria-live="polite"></div>
     <div id="idea-out" aria-live="polite"></div>
     </section>
@@ -373,6 +395,7 @@ export function renderTest(app: HTMLElement) {
 
   $("run").addEventListener("click", run);
   $("draft").addEventListener("click", () => void askHelper(false));
+  $("see-example").addEventListener("click", showExample);
   // A changed idea makes old questions and answers stale.
   $("idea").addEventListener("input", () => {
     if (!asked.length && !answers.length) return;
