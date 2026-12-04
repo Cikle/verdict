@@ -6,8 +6,8 @@ const REGISTRY = "0x8004a818bfb912233c491871b3d84c89a494bd9e";
 const ACCOUNT = "0x6c859a580bd3d7b80311f6c1cbe035606722b31b";
 
 describe("agent ENS block", () => {
-  it("links an HCS reference to the topic message, escapes anything else", () => {
-    expect(hcsHtml("0.0.123#7")).toContain('href="https://hashscan.io/testnet/topic/0.0.123/message/7"');
+  it("links an HCS reference to its topic page, escapes anything else", () => {
+    expect(hcsHtml("0.0.123#7")).toContain('href="https://hashscan.io/testnet/topic/0.0.123"');
     expect(hcsHtml("<b>x</b>")).toBe("&#60;b&#62;x&#60;/b&#62;");
   });
 
@@ -29,7 +29,7 @@ describe("agent ENS block", () => {
     );
     expect(h).toContain("&#60;i&#62;buy&#60;/i&#62;");
     expect(h).not.toContain("<i>buy");
-    expect(h).toContain("/message/9");
+    expect(h).toContain("https://hashscan.io/testnet/topic/0.0.5");
     expect(h).toContain(`/nft/${REGISTRY}/11602`);
     expect(h).toContain("consent signed by this account, valid until 2096");
     expect(h).toContain("native ETH on Sepolia");

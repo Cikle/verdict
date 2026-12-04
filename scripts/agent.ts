@@ -285,7 +285,7 @@ async function run() {
     if (!dry && topic) {
       try {
         const r = await (await new TopicMessageSubmitTransaction().setTopicId(topic).setMessage(encodeLog(entry)).execute(client)).getReceipt(client);
-        console.log(`  logged #${r.topicSequenceNumber} https://hashscan.io/testnet/topic/${topic}/message/${r.topicSequenceNumber}`);
+        console.log(`  logged #${r.topicSequenceNumber} https://hashscan.io/testnet/topic/${topic}`);
         if (!t.demo) last = { "agent.decision": decisionText(entry), "agent.hcs": `${topic}#${r.topicSequenceNumber}` }; // demo rules have no ENS name
       } catch (e) {
         if (!entry.tx) throw e; // nothing was swapped: the limits are still right, the loop retries
