@@ -234,7 +234,7 @@ async function run() {
   // Close requests that ran out their 24 h, once each.
   for (const r of requests) {
     if (r.status !== "expired" || r.closed || dry || !topic) continue;
-    const x: LogEntry = { v: 1, rule: r.rule, name: r.name, verdict: r.ref.verdict, pct: r.ref.pct, signal: r.ref.signal, action: "hold", size: 0, reason: `Large order ${r.id} (${r.size} HBAR) expired without approval.`, ref: r.id, expired: true, ...(r.ref.demo ? { demo: true } : {}) };
+    const x: LogEntry = { v: 1, rule: r.rule, name: r.name, verdict: r.ref.verdict, pct: r.ref.pct, signal: r.ref.signal, action: "hold", size: 0, reason: `Large order ${r.id} (${r.size} HBAR) ${r.approved ? "was approved but could not run within the limits before it expired" : "expired without approval"}.`, ref: r.id, expired: true, ...(r.ref.demo ? { demo: true } : {}) };
     try {
       await (await new TopicMessageSubmitTransaction().setTopicId(topic).setMessage(encodeLog(x)).execute(client)).getReceipt(client);
       console.log(`${r.rule.slice(0, 8)} large order ${r.id} expired, logged`);

@@ -370,6 +370,7 @@ export interface ApprovalRow {
   at: number; // request time, ms
   status: ApprovalStatus;
   closed: boolean; // an `expired` entry is already in the log
+  approved: boolean; // a human approved it in time (an expired one then could not run under the limits)
   ref: Logged; // the request's log entry
 }
 
@@ -388,7 +389,7 @@ export function approvalsOf(log: Logged[], approvals: Approve[], now: number): A
     const closed = log.some((x) => x.ref === id && x.expired);
     const approved = approvals.some((a) => a.id === id && tsMs(a.ts) >= at && tsMs(a.ts) < at + APPROVAL_TTL_MS);
     const status: ApprovalStatus = executed ? "executed" : closed || now >= at + APPROVAL_TTL_MS ? "expired" : approved ? "approved" : "pending";
-    rows.push({ id, rule: e.rule, name: e.name, size: e.approval.size, at, status, closed, ref: e });
+    rows.push({ id, rule: e.rule, name: e.name, size: e.approval.size, at, status, closed, approved, ref: e });
   }
   return rows;
 }
