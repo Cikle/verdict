@@ -8,22 +8,7 @@ Live: https://verdict-84k.pages.dev
 
 ## How the parts connect
 
-```mermaid
-flowchart LR
-  A["Rule text"] --> B["Rule hash (SHA-256)"]
-  B --> C["Hedera HCS registry topic"]
-  B --> D["Backtest vs 1,000 random twins"]
-  D --> E{"PASS or FAIL"}
-  E --> F["ENS subname r-hash.verdict.eth records"]
-  E --> G["Uniswap v4 hook gate: PASS allowed, FAIL refused on-chain"]
-  H["Agent"] --> I["Reads verdicts"]
-  I --> J["Claude decision"]
-  J --> K["Code limits"]
-  K --> L["SaucerSwap swap"]
-  L --> M["HCS agent topic"]
-  M --> N["agent.verdict.eth records, ERC-8004 identity"]
-  F -.-> I
-```
+![How Verdict works: a rule is hashed and registered on Hedera, tested against 1,000 random twins, and its PASS or FAIL goes to an ENS name and a Uniswap v4 hook; the agent trades only PASS rules on SaucerSwap and posts each decision to Hedera](docs/flow.png)
 
 ## The problem
 
