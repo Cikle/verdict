@@ -49,7 +49,8 @@ async function agentSelf(owner: Sender, cfg: EnsConfig, agentKey: string, agent:
   const topic = existsSync(AGENT_JSON) ? (JSON.parse(readFileSync(AGENT_JSON, "utf8")) as { topic_id?: string }).topic_id : undefined;
   const hcs = topic ? `hedera testnet topic ${topic}` : undefined;
   const needConsent = !(await consentPublished(cfg, agent));
-  const needHcs = hcs !== undefined && (await resolveTexts(AGENT_NAME, ["agent.hcs"]))["agent.hcs"] !== hcs;
+  // Only a starting value: after a decision the agent itself keeps agent.hcs as "<topic>#<seq>", which sync must not overwrite.
+  const needHcs = hcs !== undefined && !(await resolveTexts(AGENT_NAME, ["agent.hcs"]))["agent.hcs"];
   if (!needConsent && !needHcs) return console.log("agent records: up to date");
   // The agent pays for its own record writes; top it up from the owner when it is nearly empty (testnet only).
   if (BigInt(await rpc("eth_getBalance", [agent, "latest"])) < AGENT_MIN_WEI) await owner.send(agent, "0x", `fund agent ${agent}`, AGENT_TOPUP_WEI);

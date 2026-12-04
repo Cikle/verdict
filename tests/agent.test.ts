@@ -4,6 +4,7 @@ import {
   MAX_DAY_HBAR,
   MAX_TRADE_HBAR,
   RESERVE_HBAR,
+  decisionText,
   decodeLog,
   encodeLog,
   fetchLog,
@@ -94,6 +95,18 @@ describe("demo rule", () => {
     const at = (iso: string) => liveSignal(DEMO.rule, k.filter((c) => c.t + 4 * 3_600_000 <= Date.parse(iso)));
     expect(at("2024-02-26T00:00:00Z")).toBe("entry");
     expect(at("2024-04-14T00:00:00Z")).toBe("exit");
+  });
+});
+
+describe("decisionText", () => {
+  const e: LogEntry = { v: 1, rule: "2b56d543" + "0".repeat(56), name: "r", verdict: "PASS", pct: 0.96, signal: "entry", action: "buy", size: 5, reason: "ok", tx: "0.0.5-1700000000-123" };
+  it("names an executed trade, a hold, and a failed swap", () => {
+    expect(decisionText(e)).toBe("PASS r-2b56d543: buy 5 HBAR");
+    expect(decisionText({ ...e, action: "hold", size: 0, tx: undefined, reason: "no entry signal" })).toBe("hold r-2b56d543: no entry signal");
+    expect(decisionText({ ...e, tx: undefined, guard: "swap failed: x" })).toBe("hold r-2b56d543: swap failed: x");
+  });
+  it("caps the length", () => {
+    expect(decisionText({ ...e, action: "hold", tx: undefined, reason: "x".repeat(500) }).length).toBe(140);
   });
 });
 
