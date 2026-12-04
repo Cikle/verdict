@@ -14,7 +14,7 @@ export interface FamousRule {
 // SOLUSDT only starts trading in August 2020, so its window starts in September.
 export const FAMOUS: FamousRule[] = [
   {
-    id: "golden-cross", name: "Golden cross", fixture: "btcusdt-1d-2020-2025",
+    id: "golden-cross", name: "Golden cross (EMA 50/200)", fixture: "btcusdt-1d-2020-2025",
     rule: {
       v: 1, asset: "BTCUSDT", timeframe: "1d", window: win("2020-01-01"), fee_bps: 10,
       entry: [{ type: "ema_cross", fast: 50, slow: 200, dir: "up" }],

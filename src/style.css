@@ -172,7 +172,7 @@ h1 .tag { position: relative; top: -0.4em; }
 /* Famous rules: a plain list, one block per rule */
 ul.famous { list-style: none; margin: 0 0 32px; padding: 0; max-width: 64ch; }
 ul.famous li { padding: 20px 0; border-top: 1px solid var(--line-2); }
-ul.famous h2 { margin-top: 0; }
+ul.famous h2 { margin-top: 0; border-top: 0; padding-top: 0; }
 .fam-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin: 0 0 8px; }
 
 /* Hash chip */
