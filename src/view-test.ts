@@ -225,9 +225,9 @@ export function renderTest(app: HTMLElement) {
     <div id="exit-blocks"></div>
     <label>Or sell after this many bars (optional)<input type="number" id="maxhold" min="1" step="1" inputmode="numeric"></label>
 
-    <h2>Rule JSON</h2>
+    <h2 id="rule-h">Rule JSON</h2>
     <p class="lead">The builder writes this. Paste your own rule here instead and the builder follows.</p>
-    <textarea id="rule" rows="16" spellcheck="false"></textarea>
+    <textarea id="rule" rows="16" spellcheck="false" aria-labelledby="rule-h"></textarea>
     <button id="run" type="button" class="primary">Run verdict</button>
     </section>
     <section id="out" aria-live="polite" tabindex="-1"></section>`;
