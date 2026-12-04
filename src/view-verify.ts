@@ -34,17 +34,15 @@ export async function renderVerify(app: HTMLElement) {
     `<table class="kv gate"><tbody>` +
     CLAIMS.map((c) => `<tr><th scope="row">${esc(c.claim)}</th><td><div data-slot="${c.id}" aria-live="polite"><span class="loading">Reading...</span></div></td></tr>`).join("") +
     `</tbody></table>`;
-  const slot = (id: string) => app.querySelector<HTMLElement>(`[data-slot="${id}"]`);
-  // Set only while the slot is still on the page, so leaving #/verify mid-fetch is harmless.
+  // Looked up once, so a later load of #/verify can never receive this load's writes.
+  const slots = new Map(CLAIMS.map((c) => [c.id, app.querySelector<HTMLElement>(`[data-slot="${c.id}"]`)!]));
+  const slot = (id: string) => slots.get(id)!;
+  // Skipped once the slot has left the page (user navigated away mid-fetch).
   const put = (id: string, html: string) => {
-    const el = slot(id);
-    if (el?.isConnected) el.innerHTML = html;
+    if (slot(id).isConnected) slot(id).innerHTML = html;
   };
-  const stripHeading = (id: string) => slot(id)?.querySelector("h2")?.remove();
-
-  const ensSlot = (id: string) => slot(id);
-  const agentEns = ensSlot("agent-ens");
-  const ruleEns = ensSlot("rule-ens");
+  const agentEns = slot("agent-ens");
+  const ruleEns = slot("rule-ens");
   const name = ruleName(GATE.ruleHash);
 
   // ENS and ERC-8004 reads run in parallel with the Hedera ones.
@@ -67,7 +65,8 @@ export async function renderVerify(app: HTMLElement) {
       let t: string;
       try {
         t = await topicOf("agent.json");
-        list = await fetchLog(t);
+        // All pages (100 per read): a swap can sit behind more than 25 holds.
+        list = await fetchLog(t, true);
       } catch {
         put("post", fail("the agent topic"));
         put("swap", fail("the agent topic"));
@@ -76,7 +75,7 @@ export async function renderVerify(app: HTMLElement) {
       const last = list[0];
       put("post", last ? link(`https://hashscan.io/testnet/topic/${t}/message/${last.seq}`, `Latest decision, message ${last.seq}, ${when(last)} UTC`) : `<span class="muted">The agent has not posted a decision yet.</span>`);
       const s = latestSwap(list);
-      put("swap", s ? link(`https://hashscan.io/testnet/transaction/${s.tx}`, `Swap tx from ${when(s)} UTC on HashScan`) : `<span class="muted">No swap in the latest ${list.length} decisions.</span>`);
+      put("swap", s ? link(`https://hashscan.io/testnet/transaction/${s.tx}`, `Swap tx from ${when(s)} UTC on HashScan`) : `<span class="muted">No swap in the ${list.length} decisions logged.</span>`);
     })(),
   );
 
@@ -90,18 +89,13 @@ export async function renderVerify(app: HTMLElement) {
       }
       const ok = /^\d+$/.test(agentId);
       put("erc", ok ? link(erc8004Url(agentId), `Agent id ${agentId} on Etherscan`) : fail("the agent id"));
-      if (agentEns?.isConnected) {
-        await fillAgentEns(agentEns, AGENT_NAME, AGENT_KEYS, ok ? agentId : "");
-        stripHeading("agent-ens");
-      }
+      if (agentEns.isConnected) await fillAgentEns(agentEns, AGENT_NAME, AGENT_KEYS, ok ? agentId : "", undefined, "");
     })(),
   );
 
   tasks.push(
     (async () => {
-      if (!ruleEns?.isConnected) return;
-      await fillEns(ruleEns, name, RULE_KEYS, "");
-      stripHeading("rule-ens");
+      if (ruleEns.isConnected) await fillEns(ruleEns, name, RULE_KEYS, "");
     })(),
   );
 
