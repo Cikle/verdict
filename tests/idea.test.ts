@@ -29,6 +29,12 @@ describe("checkRequest", () => {
 });
 
 describe("toResponse", () => {
+  it("drops the null fields of the flat block shape the schema uses", () => {
+    const nul = { fast: null, slow: null, signal: null, op: null, dir: null, value: null, k: null, mult: null };
+    const r = toResponse({ questions: [], note: "", rule: { ...rule, entry: [{ type: "price_vs_sma", n: 50, side: "above", ...nul }], exit: [{ type: "price_vs_sma", n: 50, side: "below", ...nul }] } });
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.rule.entry[0]).toEqual({ type: "price_vs_sma", n: 50, side: "above" });
+  });
   it("passes a valid rule through the same validator", () => {
     const r = toResponse({ questions: [], note: "n", rule });
     expect(r.ok && r.rule.max_hold_bars).toBe(30);
