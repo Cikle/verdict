@@ -76,7 +76,7 @@ browser (static site, Cloudflare Pages)
   rule builder / JSON box ──> validate ──> canonical JSON ──> SHA-256 hash
   Binance public klines (or saved candles) ──> backtest ──> 1,000 seeded twins ──> verdict
   registry page ──> Hedera mirror node (re-hash and compare)
-                └─> Sepolia RPC (gate + ENS text records, read only)
+                └─> links to Sepolia Etherscan and the ENS app (gate, verdict.eth)
 
 Cloudflare Pages Function  /api/idea ──> Claude ──> same validator ──> rule JSON
 Hedera testnet             topic 0.0.11720065: rule hash + test window, timestamped
@@ -92,7 +92,7 @@ The browser does all the testing. The servers only hold what has to be trusted b
 - **Twins, not p-values.** Random trading with the same number of trades and holding lengths is easy to explain and fair to the rule: it isolates timing skill from market drift.
 - **Seed from the hash.** The same rule always gets the same verdict, so a screenshot can be checked.
 - **Hedera for the timestamp.** Consensus Service gives an ordered, cheap, public timestamp without a contract. The mirror node is queried with plain `fetch`; the SDK is only used by the register script.
-- **Gate as a hook, not a list.** The Uniswap v4 hook checks the verdict at swap time, so a FAIL rule cannot trade through that pool at all.
+- **Gate as a hook, not a list.** The Uniswap v4 hook checks the verdict at swap time, so a wallet whose verdict is not PASS cannot swap through that pool.
 - **AI output goes through the validator.** The model drafts JSON against a fixed schema, then the app's own validator decides. The model cannot produce a rule the app would not accept, and the user confirms it before it runs.
 
 ## Quality
