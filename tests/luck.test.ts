@@ -52,5 +52,29 @@ describe("luckHtml", () => {
     expect(h).toContain("still luck");
     expect(h).toContain("99.9%");
     expect(luckHtml(0.97, 1)).toContain("PASS");
+    expect(h).toContain("beats all 1,000 twins");
+  });
+  it("is neutral when there are too few trades", () => {
+    const h = luckHtml(0.99, 1, "NOT ENOUGH TRADES");
+    expect(h).toContain("Too few trades");
+    expect(h).not.toContain("PASS");
+  });
+  it("says FAIL for a FAIL verdict", () => {
+    expect(luckHtml(0.2, 3, "FAIL")).toContain("adjusted bar: FAIL");
+  });
+});
+
+describe("blocked storage", () => {
+  it("works when reading localStorage throws", () => {
+    const d = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+    Object.defineProperty(globalThis, "localStorage", { configurable: true, get() { throw new Error("blocked"); } });
+    try {
+      expect(recordTested("a")).toBe(1);
+      expect(readTested()).toEqual([]);
+      expect(() => resetTested()).not.toThrow();
+    } finally {
+      if (d) Object.defineProperty(globalThis, "localStorage", d);
+      else delete (globalThis as { localStorage?: unknown }).localStorage;
+    }
   });
 });

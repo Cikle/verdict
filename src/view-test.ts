@@ -77,7 +77,7 @@ async function run() {
     out.innerHTML =
       `<div class="result">` +
       verdictHtml(r.verdict, explain(r.verdict, r.percentile, r.real.nTrades, r.twins.length)) +
-      luckHtml(r.percentile, recordTested(hash)) +
+      luckHtml(r.percentile, recordTested(hash), r.verdict) +
       histogramSvg(r.twins, r.real.totalReturn) +
       `<div class="facts">` +
       table([
