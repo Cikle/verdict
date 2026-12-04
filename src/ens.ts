@@ -284,7 +284,7 @@ export const LOGS_RPC = "https://gateway.tenderly.co/public/sepolia";
  */
 export async function resolverKeys(resolver: string, rpc = SEPOLIA_RPC, fetchFn: typeof fetch = fetch, logsRpc = LOGS_RPC): Promise<Set<string>> {
   const logs = async (url: string, fromBlock: string, toBlock = "latest") => {
-    const res = await fetchFn(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_getLogs", params: [{ address: resolver, fromBlock, toBlock }] }) });
+    const res = await fetchFn(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_getLogs", params: [{ address: resolver, fromBlock, toBlock }] }), signal: AbortSignal.timeout(10_000) });
     if (!res.ok) throw new Error(`RPC answered HTTP ${res.status}`);
     const j = (await res.json()) as { result?: { data: string }[]; error?: { message: string } };
     if (!j.result) throw new Error(j.error?.message ?? "no logs in the answer");
@@ -294,7 +294,7 @@ export async function resolverKeys(resolver: string, rpc = SEPOLIA_RPC, fetchFn:
   try {
     list = await logs(logsRpc, "0x0");
   } catch {
-    const res = await fetchFn(rpc, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_blockNumber", params: [] }) });
+    const res = await fetchFn(rpc, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_blockNumber", params: [] }), signal: AbortSignal.timeout(10_000) });
     const latest = Number(((await res.json()) as RpcRes).result);
     if (!latest) throw new Error("Sepolia RPC gave no block number");
     list = await logs(rpc, "0x" + Math.max(0, latest - 49_000).toString(16));

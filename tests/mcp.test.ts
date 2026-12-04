@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { hexToBytes } from "@noble/hashes/utils";
 import { describe, expect, it } from "vitest";
-import { abiEncode, addressArg, bytesArg, stringArg } from "../src/ens";
+import { abiEncode, addressArg, agentRegistrationKey, bytesArg, stringArg } from "../src/ens";
 import { encodeMessage } from "../src/hedera";
 import { handleMcp, TOOLS } from "../src/mcp";
 import type { RegistryEntry } from "../src/registry";
@@ -11,7 +11,8 @@ const registered = registry.find((e) => e.hedera)!;
 const example = registry.find((e) => e.example)!;
 const agentTopic = (JSON.parse(readFileSync("public/agent.json", "utf8")) as { topic_id: string }).topic_id;
 const b64 = (s: string) => btoa(s);
-const urReturn = (value: string) => "0x" + abiEncode([bytesArg(hexToBytes(abiEncode([stringArg(value)]))), addressArg("0x" + "11".repeat(20))]);
+const regKey = agentRegistrationKey(11155111, "0x8004A818BFB912233c491871b3d84c89A494BD9e", 4242);
+const urReturn =(value: string) => "0x" + abiEncode([bytesArg(hexToBytes(abiEncode([stringArg(value)]))), addressArg("0x" + "11".repeat(20))]);
 
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 /** Site files from public/, the Hedera mirror and the Sepolia RPC, all mocked. Every ENS text record resolves to "rec". */
@@ -26,7 +27,10 @@ const fetchFn = (async (input: string, init?: { body?: string }) => {
     const log = { v: 1, rule: registered.hash, name: "x", verdict: "PASS", pct: 0.97, signal: "entry", action: "buy", size: 5, reason: "signal", tx: "0.0.1-1-1" };
     return reply({ messages: [{ message: b64(JSON.stringify(log)), sequence_number: 9, consensus_timestamp: "1796400000.000000001" }] });
   }
-  if (init?.body) return reply((JSON.parse(init.body) as { id: number }[]).map((r) => ({ jsonrpc: "2.0", id: r.id, result: urReturn("rec") })));
+  const body = init?.body ? (JSON.parse(init.body) as { id: number; method: string } | { id: number }[]) : null;
+  // The agent resolver's change events: one ENSIP-25 key, agent id 4242 (only ENS knows it).
+  if (body && !Array.isArray(body) && body.method === "eth_getLogs") return reply({ jsonrpc: "2.0", id: 1, result: [{ data: "0x" + abiEncode([stringArg(regKey), stringArg("1")]) }] });
+  if (Array.isArray(body)) return reply(body.map((r) => ({ jsonrpc: "2.0", id: r.id, result: urReturn("rec") })));
   return reply({}, 404);
 }) as unknown as typeof fetch;
 
@@ -91,9 +95,10 @@ describe("MCP JSON-RPC handler", () => {
     expect(r.result!.isError).toBe(true);
   });
 
-  it("get_agent: ERC-8004 id, topic, latest decision, ENS records", async () => {
-    const s = (await call("get_agent")).result!.structuredContent as { erc8004: { agent_id: string }; decision_topic: string; latest_decision: { text: string; seq: number }; ens_records: Record<string, string> };
-    expect(s.erc8004.agent_id).toMatch(/^\d+$/);
+  it("get_agent: ERC-8004 id from the ENSIP-25 record, topic, latest decision, ENS records", async () => {
+    const s = (await call("get_agent")).result!.structuredContent as { erc8004: { agent_id: string; registry: string }; decision_topic: string; latest_decision: { text: string; seq: number }; ens_records: Record<string, string> };
+    expect(s.erc8004.agent_id).toBe("4242");
+    expect(s.erc8004.registry).toBe("eip155:11155111:0x8004a818bfb912233c491871b3d84c89a494bd9e");
     expect(s.decision_topic).toBe(agentTopic);
     expect(s.latest_decision.seq).toBe(9);
     expect(s.latest_decision.text).toContain("buy r-");

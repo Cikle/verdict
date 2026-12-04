@@ -3,7 +3,7 @@
 // No keys, no model calls. Served by functions/api/mcp.ts; `fetchFn` resolves "./<file>.json" to the site's static files.
 import { decisionText, demoEntry, fetchLog } from "./agent";
 import { describe } from "./describe";
-import { AGENT_KEYS, AGENT_NAME, ENS_PARENT, RULE_KEYS, resolveTexts, ruleName } from "./ens";
+import { AGENT_KEYS, AGENT_NAME, ENS_PARENT, readAgentRecords, RULE_KEYS, resolveTexts, ruleName } from "./ens";
 import { checkOnChain, hashscanUrl, TOPIC_RE } from "./hedera";
 import { erc8004Url } from "./onchain";
 import { HASH_RE, loadRegistry, type RegistryEntry } from "./registry";
@@ -11,7 +11,6 @@ import { HASH_RE, loadRegistry, type RegistryEntry } from "./registry";
 export const MCP_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 export const MAX_BODY_BYTES = 16_384;
 const NAME_RE = /^r-[0-9a-f]{8}\.verdict\.eth$/;
-const MCP_KEY = "agent-endpoint[mcp]";
 
 export interface McpDeps {
   fetchFn: typeof fetch;
@@ -58,7 +57,7 @@ export const TOOLS = [
     name: "get_agent",
     title: "Get the agent's identity",
     description:
-      "agent.verdict.eth: its ENS records (read live from Sepolia), ERC-8004 agent id, EVM address, the Hedera topic it logs every decision to, " +
+      "agent.verdict.eth, resolved live from ENS on Sepolia: its records, ERC-8004 agent id (ENSIP-25), wallet (addr), payment preference (ENSIP-31); plus the Hedera topic it logs every decision to, " +
       "and its latest decision from the Hedera mirror node.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     annotations: READ_ONLY,
@@ -162,12 +161,12 @@ async function getVerdict(d: McpDeps, args: Record<string, unknown>) {
 }
 
 async function getAgent(d: McpDeps) {
-  const [ens, agentJson, records] = await Promise.all([
-    staticJson<{ agentId?: string; agent?: string }>(d, "ens.json").catch(() => ({}) as { agentId?: string; agent?: string }),
+  // Identity comes from ENS, resolved now: the ERC-8004 id from the ENSIP-25 key, the wallet from addr, payment from ENSIP-31.
+  const [agentJson, rec] = await Promise.all([
     staticJson<{ topic_id?: string }>(d, "agent.json").catch(() => ({}) as { topic_id?: string }),
-    resolveTexts(AGENT_NAME, [...AGENT_KEYS, MCP_KEY], undefined, d.fetchFn).catch((x: unknown) => new Error(errText(x))),
+    readAgentRecords(AGENT_NAME, AGENT_KEYS, undefined, d.fetchFn).catch((x: unknown) => new Error(errText(x))),
   ]);
-  const agentId = ens.agentId && /^\d+$/.test(ens.agentId) ? ens.agentId : null;
+  const reg = rec instanceof Error || rec.registration instanceof Error ? null : rec.registration;
   const topic = agentJson.topic_id && TOPIC_RE.test(agentJson.topic_id) ? agentJson.topic_id : null;
   let latest: unknown = null;
   if (topic) {
@@ -183,12 +182,13 @@ async function getAgent(d: McpDeps) {
   }
   return {
     ens_name: AGENT_NAME,
-    address: ens.agent ?? null,
-    erc8004: agentId ? { agent_id: agentId, registry: "eip155:11155111:0x8004A818BFB912233c491871b3d84c89A494BD9e", url: erc8004Url(agentId, "0x8004A818BFB912233c491871b3d84c89A494BD9e") } : null,
+    address: rec instanceof Error ? null : rec.wallet || null,
+    erc8004: reg ? { agent_id: reg.agentId, registry: `eip155:${reg.chainId}:${reg.registry}`, url: erc8004Url(reg.agentId, reg.registry), ens_key: reg.key } : null,
+    payment_preference: rec instanceof Error || !rec.payment ? null : rec.payment.map((p) => `eip155:${p.chainId}${p.address ? `:${p.address}` : " native"}`),
     decision_topic: topic,
     latest_decision: latest,
-    ens_records: records instanceof Error ? null : records,
-    ...(records instanceof Error ? { ens_error: records.message } : {}),
+    ens_records: rec instanceof Error ? null : rec.texts,
+    ...(rec instanceof Error ? { ens_error: rec.message } : rec.registration instanceof Error ? { erc8004_error: rec.registration.message } : {}),
     page: `${d.origin}/#/agent`,
   };
 }
