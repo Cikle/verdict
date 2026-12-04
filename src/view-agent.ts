@@ -213,7 +213,7 @@ async function runAgent(t: Target, ol: HTMLElement, buttons: HTMLButtonElement[]
     let verdict: string, percentile: number, trades: number, note: string;
     if (t.entry) {
       // Registered rules are judged on their forward test, like verdictOf() in scripts/agent.ts.
-      s.done(`<p>Registered rule: judged on candles since ${esc(t.entry.registered_at!.slice(0, 10))}.</p>`);
+      s.done(`<p>Registered rule: judged on candles since ${esc(forwardStart(t.entry).slice(0, 10))}.</p>`);
       s = addStep(ol, "Forward test");
       await paint();
       const fr = await forwardResult(t.entry, now);
