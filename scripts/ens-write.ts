@@ -230,7 +230,7 @@ export async function syncDemo(owner: Sender, cfg: EnsConfig, hash: string, resu
 }
 
 export const AGENT_CONTEXT =
-  "Verdict agent. It trades only rules whose Verdict is PASS (the rule beat at least 95% of 1,000 random twins in a forward test). " +
+  "Verdict agent. It trades only rules whose Verdict is PASS (the rule beat at least 95% of 1,000 random twins: a forward test for registered rules, a backtest for the demo rule). " +
   "It swaps on Hedera testnet and logs every decision to a Hedera Consensus Service topic. " +
   `Rules it may trade are listed as r-<hash>.${ENS_PARENT}; each carries verdict.rule, verdict.result and verdict.hedera. ` +
   "Its latest decision is in the text record agent.decision (written by the agent's own key), the HCS reference in agent.hcs.";
