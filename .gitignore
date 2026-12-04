@@ -2,6 +2,7 @@ node_modules
 dist
 *.log
 .env*
+agent.paths
 shot-*.png
 contracts/out
 contracts/cache

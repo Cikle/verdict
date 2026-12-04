@@ -10,7 +10,7 @@ import { registeredText, windowText } from "./view-registry";
 const MIN_FORWARD_TRADES = 5;
 
 /** Forward test for a registered rule: only candles that closed after the registration time. */
-async function forwardResult(e: RegistryEntry, nowMs: number): Promise<RegistryResult | null> {
+export async function forwardResult(e: RegistryEntry, nowMs: number): Promise<RegistryResult | null> {
   const { rule } = e;
   const from = Math.max(Date.parse(rule.window.start), Date.parse(e.registered_at!));
   const to = Math.min(Date.parse(rule.window.end), nowMs);
