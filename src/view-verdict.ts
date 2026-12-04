@@ -124,7 +124,7 @@ function entryHtml(e: RegistryEntry): string {
     `<h1>${esc(e.name)}${e.example ? ' <span class="tag">example</span>' : ""}</h1>` +
     `<p class="lead">One rule, its result against luck, and the proof it was not changed after the test${e.hedera ? " (Hedera timestamp, ENS name)" : ""}.</p>`;
   const verdict = e.hedera
-    ? `<p class="loading">Running the forward test on candles since ${esc(e.registered_at!.slice(0, 10))}...</p>`
+    ? `<p class="loading">Running the forward test on candles since ${esc(forwardStart(e).slice(0, 10))}...</p>`
     : e.result
       ? resultHtml(e, e.result)
       : "";

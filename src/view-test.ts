@@ -262,7 +262,7 @@ export function renderTest(app: HTMLElement) {
     <ol class="steps">
       <li>Write a rule, or let Claude draft one from your words.</li>
       <li>Test it against luck. A live rule's hash is timestamped on Hedera first, so nobody can change it later.</li>
-      <li>A PASS rule gets an ENS name, may swap through the Uniswap gate, and the agent trades it.</li>
+      <li>A live rule gets an ENS name. With a PASS it may swap through the Uniswap gate and the agent may trade it.</li>
     </ol>
     <div class="try">
       <button id="try" type="button" class="primary">Try an example</button>
@@ -274,7 +274,7 @@ export function renderTest(app: HTMLElement) {
       <li><strong>Hedera</strong> timestamps live rules and keeps the agent's decision log and SaucerSwap trades:
         <a href="#/registry">registry</a>, <a href="#/agent">agent's log</a>.</li>
       <li><strong>Uniswap</strong> v4 hook lets only wallets with a PASS rule swap: <a href="#/registry">gate and its two test swaps</a>.</li>
-      <li><strong>ENS</strong> names each registered rule and the agent, with its MCP endpoint for AI tools:
+      <li><strong>ENS</strong> names each live rule and the agent, with its MCP endpoint for AI tools:
         <a href="#/v/r-2b56d543.verdict.eth">a rule's name</a>, <a href="#/agent">the agent's</a>.</li>
       <li>Proof on-chain for all of it: <a href="#/verify">Verify</a>.</li>
     </ul>

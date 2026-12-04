@@ -222,7 +222,7 @@ async function runAgent(t: Target, ol: HTMLElement, buttons: HTMLButtonElement[]
     let verdict: string, percentile: number, trades: number, note: string;
     if (t.entry) {
       // Registered rules are judged on their forward test, like verdictOf() in scripts/agent.ts.
-      s.done(`<p>Registered rule: judged on candles since ${esc(t.entry.registered_at!.slice(0, 10))}.</p>`);
+      s.done(`<p>Registered rule: judged on candles since ${esc(forwardStart(t.entry).slice(0, 10))}.</p>`);
       s = addStep(ol, "Forward test");
       await paint();
       const fr = await forwardResult(t.entry, now);
@@ -391,7 +391,7 @@ export async function renderAgent(app: HTMLElement) {
     `<h2>Decision log</h2>` +
     `<p class="lead">Each hourly decision and its reason, on a public Hedera log nobody can edit. Most are holds: a buy needs a PASS and a buy signal at once.</p>` +
     `<div id="log" aria-live="polite"><p class="loading">Reading the decision log from Hedera...</p></div>` +
-    `<section class="live"><h2>Run the agent now</h2><p class="lead">Pick a rule and watch each step, from price data to Claude's answer and the code checks. Nothing is sent.</p>` +
+    `<section class="live"><h2>Run the agent now</h2><p class="lead">Pick a rule and watch each step, from price data to Claude's answer and the code checks. It runs on a pretend account, so no trade is sent.</p>` +
     `<div id="run-box"><p class="loading">Loading the rules...</p></div></section>` +
     `<h2>Waiting for approval</h2>` +
     `<p class="lead">Buys above ${MAX_TRADE_HBAR} HBAR are not sent; they wait here for the owner's approval.</p>` +
