@@ -282,13 +282,13 @@ export async function ensureAgent(owner: Sender, cfg: EnsConfig, agent: string |
 
 /**
  * revokeRoles calls for every key the agent was delegated on agent.verdict.eth. The role resource of a record key is
- * getRecordId(node) ^ keccak256(key) (checked against the live resolver). Only keys the account still holds roles on.
+ * uint256(keccak256(key)) (PermissionedResolverLib.resource; roles(resource, agent) read live is non-zero for held keys).
+ * Only keys the account still holds roles on.
  */
 export async function revokeCalls(cfg: EnsConfig, oldAgent: string): Promise<string[]> {
-  const rid = BigInt("0x" + word0(await call(cfg.agentResolver, calldata("getRecordId(bytes32)", [wordArg(namehash(AGENT_NAME))]))));
   const out: string[] = [];
   for (const k of [...AGENT_TEXT_KEYS, ...consentKeys(oldAgent)]) {
-    const resource = rid ^ BigInt("0x" + bytesToHex(keccak_256(utf8ToBytes(k))));
+    const resource = BigInt("0x" + bytesToHex(keccak_256(utf8ToBytes(k))));
     const held = BigInt("0x" + word0(await call(cfg.agentResolver, calldata("roles(uint256,address)", [uintArg(resource), addressArg(oldAgent)]))));
     if (held !== 0n) out.push(calldata("revokeRoles(uint256,uint256,address)", [uintArg(resource), uintArg(held), addressArg(oldAgent)]));
   }
