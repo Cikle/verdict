@@ -19,17 +19,17 @@ export function registryTable(list: RegistryEntry[]): string {
         `<td data-label="Name">${esc(e.name)}${e.example ? ' <span class="tag">example</span>' : ""}</td>` +
         `<td data-label="Rule">${esc(describe(e.rule))}</td>` +
         `<td data-label="Hash">${hashChip(e.hash, `#/v/${e.hash}`)}</td>` +
-        `<td data-label="Registered" class="n">${esc(registeredText(e))}</td>` +
-        `<td data-label="Window" class="n">${esc(windowText(e))}</td>` +
+        `<td data-label="Registered" class="n">${esc(registeredText(e)).replace(" ", " <br>")}</td>` +
+        `<td data-label="Window" class="n">${esc(windowText(e)).replace(" to ", " <br>to ")}</td>` +
         `<td data-label="Verdict">${verdictCell(e)}</td>` +
         `</tr>`,
     )
     .join("");
-  return `<table class="list">${HEAD}<tbody>${rows}</tbody></table>`;
+  return `<table class="list reg">${HEAD}<tbody>${rows}</tbody></table>`;
 }
 
 const skeleton = () =>
-  `<table class="list" aria-busy="true" aria-label="Loading the registry">${HEAD}<tbody>` +
+  `<table class="list reg" aria-busy="true" aria-label="Loading the registry">${HEAD}<tbody>` +
   `<tr>${'<td><span class="sk"></span></td>'.repeat(6)}</tr>`.repeat(3) +
   `</tbody></table>`;
 
