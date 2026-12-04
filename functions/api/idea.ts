@@ -29,7 +29,7 @@ export async function onRequestPost({ request, env }: { request: Request; env: E
       // On a policy decline the API re-runs the request on a fallback model inside the same call.
       betas: ["server-side-fallback-2026-07-01"],
       fallbacks: "default",
-      max_tokens: 8000,
+      max_tokens: 4000, // a draft is under 1k tokens; the rest is room for thinking
       output_config: { effort: "low", format: { type: "json_schema", schema: ANSWER_SCHEMA } },
       system: SYSTEM_PROMPT,
       messages: [{ role: "user", content: userMessage(c.req, new Date().toISOString().slice(0, 10)) }],

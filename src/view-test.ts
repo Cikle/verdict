@@ -103,10 +103,10 @@ let answers: QA[] = [];
 async function askHelper(withAnswers: boolean) {
   const box = $("idea-out");
   const idea = $<HTMLTextAreaElement>("idea").value;
-  if (withAnswers) {
-    const given = asked.map((q, i) => ({ q, a: $<HTMLInputElement>(`ans-${i}`).value.trim() })).filter((x) => x.a);
-    answers = [...answers, ...given];
-  } else answers = [];
+  // Saved into `answers` only when the request works, so a failed redraft can be retried.
+  const next = withAnswers
+    ? [...answers, ...asked.map((q, i) => ({ q, a: $<HTMLInputElement>(`ans-${i}`).value.trim() })).filter((x) => x.a)]
+    : [];
   const btn = $<HTMLButtonElement>("draft");
   btn.disabled = true;
   box.innerHTML = `<p class="loading">Drafting a rule...</p>`;
@@ -114,13 +114,14 @@ async function askHelper(withAnswers: boolean) {
     const res = await fetch("/api/idea", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ idea, answers }),
+      body: JSON.stringify({ idea, answers: next }),
     });
     const r = (await res.json()) as IdeaResponse;
     if (!r.ok) {
       box.innerHTML = errorList([r.error]);
       return;
     }
+    answers = next;
     draft = ruleToDraft(r.rule);
     saved = false;
     drawInputs();
@@ -190,7 +191,7 @@ export function renderTest(app: HTMLElement) {
     <h2>Describe it in words</h2>
     <p class="lead">Write the idea, or paste a video transcript. Claude drafts a rule in the format below and asks about anything unclear.
     You still check the rule before it runs.</p>
-    <label>Your idea<textarea id="idea" rows="4" maxlength="4000" placeholder="Buy bitcoin after a big dip, sell when it recovers"></textarea></label>
+    <label>Your idea<textarea id="idea" rows="4" maxlength="3000" placeholder="Buy bitcoin after a big dip, sell when it recovers"></textarea></label>
     <button id="draft" type="button">Draft a rule</button>
     <div id="idea-out" aria-live="polite"></div>
     </section>
@@ -298,6 +299,13 @@ export function renderTest(app: HTMLElement) {
 
   $("run").addEventListener("click", run);
   $("draft").addEventListener("click", () => void askHelper(false));
+  // A changed idea makes old questions and answers stale.
+  $("idea").addEventListener("input", () => {
+    if (!asked.length && !answers.length) return;
+    asked = [];
+    answers = [];
+    $("idea-out").innerHTML = "";
+  });
   $("idea-out").addEventListener("click", (ev) => {
     if ((ev.target as HTMLElement).id === "redraft") void askHelper(true);
   });
