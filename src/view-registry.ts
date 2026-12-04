@@ -72,7 +72,7 @@ async function fillBoard(slot: HTMLElement, list: RegistryEntry[]) {
   const res = await Promise.allSettled(live.map((e) => forwardRow(e, now)));
   const rows: BoardRow[] = [];
   const errors: string[] = [];
-  res.forEach((r, i) => (r.status === "fulfilled" ? rows.push(r.value) : errors.push(`${live[i]!.name}: ${(r.reason as Error).message}`)));
+  res.forEach((r, i) => (r.status === "fulfilled" ? rows.push(r.value) : errors.push(`${live[i]!.name}: ${String((r.reason as Error)?.message ?? r.reason)}`)));
   slot.innerHTML = boardHtml(rows, errors, now);
 }
 
@@ -91,5 +91,6 @@ export async function renderRegistry(app: HTMLElement) {
     });
   } catch (e) {
     box.innerHTML = `<ul class="err"><li>${esc((e as Error).message)}</li></ul>`;
+    document.getElementById("board")!.innerHTML = ""; // registry error above already explains it
   }
 }
