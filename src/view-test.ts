@@ -9,6 +9,7 @@ import { explain } from "./explain";
 import { errorList, esc, hashChip, pc, table, verdictHtml } from "./format";
 import { ruleHash } from "./hash";
 import { histogramSvg } from "./histogram";
+import type { IdeaResponse, QA } from "./idea";
 import type { Block, Rule, Timeframe } from "./rule";
 import { runVerdict } from "./twins";
 import { validateRule } from "./validate";
@@ -95,6 +96,50 @@ async function run() {
   show(out);
 }
 
+// AI helper state: the idea, the questions it asked, and the answers so far.
+let asked: string[] = [];
+let answers: QA[] = [];
+
+async function askHelper(withAnswers: boolean) {
+  const box = $("idea-out");
+  const idea = $<HTMLTextAreaElement>("idea").value;
+  if (withAnswers) {
+    const given = asked.map((q, i) => ({ q, a: $<HTMLInputElement>(`ans-${i}`).value.trim() })).filter((x) => x.a);
+    answers = [...answers, ...given];
+  } else answers = [];
+  const btn = $<HTMLButtonElement>("draft");
+  btn.disabled = true;
+  box.innerHTML = `<p class="loading">Drafting a rule...</p>`;
+  try {
+    const res = await fetch("/api/idea", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ idea, answers }),
+    });
+    const r = (await res.json()) as IdeaResponse;
+    if (!r.ok) {
+      box.innerHTML = errorList([r.error]);
+      return;
+    }
+    draft = ruleToDraft(r.rule);
+    saved = false;
+    drawInputs();
+    writeJson();
+    asked = r.questions;
+    box.innerHTML =
+      `<p>${esc(r.note)}</p><p class="muted">The rule is loaded below. Check it, then run the verdict.</p>` +
+      (asked.length
+        ? `<h3>To sharpen it</h3>` +
+          asked.map((q, i) => `<label>${esc(q)}<input id="ans-${i}" type="text" autocomplete="off"></label>`).join("") +
+          `<button id="redraft" type="button">Answer and redraft</button>`
+        : "");
+  } catch {
+    box.innerHTML = errorList(["The helper could not be reached. Build the rule by hand below."]);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 /** Put a rule into the builder and JSON box. */
 function loadExample(id: keyof typeof EXAMPLES, fromSaved: boolean) {
   const v = validateRule(EXAMPLES[id]);
@@ -140,6 +185,15 @@ export function renderTest(app: HTMLElement) {
       <button id="try" type="button" class="primary">Try an example</button>
       <p>BTC daily, 50-day average crossover, 2022 to 2024, saved candles.</p>
     </div>
+
+    <section class="panel" aria-label="AI helper">
+    <h2>Describe it in words</h2>
+    <p class="lead">Write the idea, or paste a video transcript. Claude drafts a rule in the format below and asks about anything unclear.
+    You still check the rule before it runs.</p>
+    <label>Your idea<textarea id="idea" rows="4" maxlength="4000" placeholder="Buy bitcoin after a big dip, sell when it recovers"></textarea></label>
+    <button id="draft" type="button">Draft a rule</button>
+    <div id="idea-out" aria-live="polite"></div>
+    </section>
 
     <section class="panel" aria-label="Rule builder">
     <h2>Start from</h2>
@@ -243,4 +297,8 @@ export function renderTest(app: HTMLElement) {
   });
 
   $("run").addEventListener("click", run);
+  $("draft").addEventListener("click", () => void askHelper(false));
+  $("idea-out").addEventListener("click", (ev) => {
+    if ((ev.target as HTMLElement).id === "redraft") void askHelper(true);
+  });
 }
