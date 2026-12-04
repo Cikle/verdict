@@ -110,6 +110,25 @@ describe("readDecide", () => {
     expect(r.ok).toBe(false);
   });
 
+  it("accepts CRLF line ends, even split across chunks", async () => {
+    const got: string[] = [];
+    const r = await readDecide(sse('data: {"text":"a"}\r', '\n\r\ndata: ', `${JSON.stringify(done)}\r\n\r\n`), (t) => got.push(t));
+    expect(got).toEqual(["a"]);
+    expect(r).toEqual(done);
+  });
+
+  it("accepts data: without the space", async () => {
+    const got: string[] = [];
+    const r = await readDecide(sse('data:{"text":"a"}\n\n', `data:${JSON.stringify(done)}\n\n`), (t) => got.push(t));
+    expect(got).toEqual(["a"]);
+    expect(r).toEqual(done);
+  });
+
+  it("parses a complete final event left in the buffer when the stream ends", async () => {
+    const r = await readDecide(sse(`data: ${JSON.stringify(done)}`), () => {});
+    expect(r).toEqual(done);
+  });
+
   it("reads JSON errors as before", async () => {
     const r = await readDecide(new Response(JSON.stringify({ ok: false, error: "busy" }), { status: 429, headers: { "content-type": "application/json" } }), () => {});
     expect(r).toEqual({ ok: false, error: "busy" });

@@ -146,11 +146,11 @@ export async function readDecide(res: Response, onText: (t: string) => void): Pr
     } catch {
       return { ok: false, error: CUT };
     }
-    if (chunk.done) return { ok: false, error: CUT };
-    buf += chunk.value;
+    // At the end, a complete event may still sit in the buffer without its blank line: close it.
+    buf = (buf + (chunk.done ? "\n\n" : chunk.value)).replace(/\r\n/g, "\n");
     let i: number;
     while ((i = buf.indexOf("\n\n")) >= 0) {
-      const data = buf.slice(0, i).split("\n").filter((l) => l.startsWith("data: ")).map((l) => l.slice(6)).join("\n");
+      const data = buf.slice(0, i).split("\n").filter((l) => l.startsWith("data:")).map((l) => l.slice(5).replace(/^ /, "")).join("\n");
       buf = buf.slice(i + 2);
       if (!data) continue;
       let ev: { text?: string } | DecideResponse;
@@ -165,6 +165,7 @@ export async function readDecide(res: Response, onText: (t: string) => void): Pr
       }
       if (typeof ev.text === "string") onText(ev.text);
     }
+    if (chunk.done) return { ok: false, error: CUT };
   }
 }
 

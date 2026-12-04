@@ -140,9 +140,16 @@ const decisionLine = (d: Decision) =>
   (d.guard ? `<p class="muted">Guardrail: ${esc(d.guard)}</p>` : "");
 
 let lastFacts: Facts | null = null;
+let runId = 0;
+let runAbort: AbortController | null = null;
 
 async function runAgent(t: Target, ol: HTMLElement, buttons: HTMLButtonElement[], pick: HTMLSelectElement) {
   const now = Date.now();
+  const id = ++runId;
+  runAbort?.abort(); // a newer run stops the older one
+  const ac = (runAbort = new AbortController());
+  // Old when a newer run started or the steps list left the page. An old run writes nothing outside its own list.
+  const stale = () => id !== runId || !ol.isConnected;
   ol.innerHTML = "";
   document.getElementById("force-out")!.innerHTML = "";
   lastFacts = null;
@@ -158,10 +165,13 @@ async function runAgent(t: Target, ol: HTMLElement, buttons: HTMLButtonElement[]
       s = addStep(ol, "Forward test");
       await paint();
       const fr = await forwardResult(t.entry, now);
-      ({ verdict, percentile, trades, note } = forwardFacts(fr, fr ? 0 : await forwardTrades(t.entry, now), t.entry, now));
+      const ft = fr ? 0 : await forwardTrades(t.entry, now);
+      if (stale()) return;
+      ({ verdict, percentile, trades, note } = forwardFacts(fr, ft, t.entry, now));
       s.done(`<p>${verdictTag(verdict)} <span class="muted">${esc(verdict === "NOT ENOUGH TRADES" ? `${trades} trades. ${note}` : `${pc(percentile)} of twins beaten, ${trades} trades. ${note}`)}</span></p>`);
     } else {
       k = await windowCandles(t.rule, now);
+      if (stale()) return;
       s.done(`<p>${k.length} ${esc(t.rule.timeframe)} bars of ${esc(t.rule.asset)} from Binance, ${esc(t.rule.window.start.slice(0, 10))} to ${esc(day(Math.min(Date.parse(t.rule.window.end), now)))}.</p>`);
 
       s = addStep(ol, `Run ${N_TWINS.toLocaleString("en-US")} random twins`);
@@ -169,7 +179,8 @@ async function runAgent(t: Target, ol: HTMLElement, buttons: HTMLButtonElement[]
       let v: Verdict | null = null;
       if (k.length >= 2) {
         s.done(`<div class="result"></div>`);
-        v = await animateVerdict(s.li.querySelector<HTMLElement>(".result")!, t.rule, k, t.hash, (r) => `<p class="muted">${r.real.nTrades} trades in the window. PASS also needs 5 trades.</p>`);
+        v = await animateVerdict(s.li.querySelector<HTMLElement>(".result")!, t.rule, k, t.hash, (r) => `<p class="muted">${r.real.nTrades} trades in the window. PASS also needs 5 trades.</p>`, ac.signal);
+        if (stale()) return;
       } else s.done(`<p>${verdictTag("NOT ENOUGH TRADES")} <span class="muted">No candles in the window yet.</span></p>`);
       verdict = v?.verdict ?? "NOT ENOUGH TRADES";
       percentile = v?.percentile ?? 0;
@@ -179,6 +190,7 @@ async function runAgent(t: Target, ol: HTMLElement, buttons: HTMLButtonElement[]
 
     s = addStep(ol, "Read the signal");
     const sig = await readSignal(t, k, now);
+    if (stale()) return;
     s.done(`<p>${esc(sig.signal)}${sig.at ? ` <span class="muted">${esc(replayed(sig.at))}</span>` : ""}</p>`);
 
     const f: Facts = {
@@ -201,10 +213,13 @@ async function runAgent(t: Target, ol: HTMLElement, buttons: HTMLButtonElement[]
     const clock = s.li.querySelector<HTMLElement>(".clock")!;
     s.li.setAttribute("aria-busy", "true"); // screen readers hear the finished answer, not every token
     const t0 = performance.now();
-    const tick = setInterval(() => (clock.textContent = secs(t0)), 100);
+    const tick = setInterval(() => {
+      if (stale()) ac.abort();
+      clock.textContent = secs(t0);
+    }, 100);
     let r: DecideResponse;
     try {
-      const res = await fetch("/api/decide", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(f) });
+      const res = await fetch("/api/decide", { method: "POST", signal: ac.signal, headers: { "content-type": "application/json" }, body: JSON.stringify(f) });
       r = await readDecide(res, (text) => pre.append(text));
     } catch {
       r = { ok: false, error: "The agent could not be reached. Try again in a minute." };
@@ -212,6 +227,7 @@ async function runAgent(t: Target, ol: HTMLElement, buttons: HTMLButtonElement[]
       clearInterval(tick);
       s.li.removeAttribute("aria-busy");
     }
+    if (stale()) return;
     if (!r.ok) throw new Error(r.error);
     const took = secs(t0);
     const checks = r.decision.checks ?? [];
@@ -228,13 +244,15 @@ async function runAgent(t: Target, ol: HTMLElement, buttons: HTMLButtonElement[]
     for (const item of guardItems(r.raw, f, r.decision)) {
       ul.insertAdjacentHTML("beforeend", item);
       if (!calm()) await wait(150);
+      if (stale()) return;
     }
 
     s = addStep(ol, "Decision");
     s.done(decisionLine(r.decision));
   } catch (e) {
-    s.fail((e as Error).message);
+    if (!stale()) s.fail((e as Error).message);
   } finally {
+    if (stale()) return;
     buttons[0]!.disabled = false;
     pick.disabled = false;
     // The picker was locked during the run, so the facts still match the picked rule.
