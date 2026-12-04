@@ -18,10 +18,17 @@ const HEAD = `<thead><tr><th>Time</th><th>Rule</th><th>Verdict</th><th>Signal</t
 const actionText = (e: Logged) => (e.action === "buy" ? `Buy ${e.size} HBAR` : e.action === "sell" ? `Sell ${((e.amt ?? e.size) / 1e6).toFixed(2)} SAUCE` : "Hold");
 const txLink = (tx: string) => `<a href="https://hashscan.io/testnet/transaction/${esc(tx)}" target="_blank" rel="noopener">swap tx</a>`;
 
-const actionCell = (e: Logged) => {
+const actionCell = (e: Logged, ctopic: string) => {
   const tx = e.tx ? ` ${txLink(e.tx)}` : e.action === "hold" ? "" : " (not executed)";
-  return `<strong>${esc(actionText(e))}</strong>${tx}`;
+  const call = e.ck && (e.cs !== undefined && ctopic ? `<a href="https://hashscan.io/testnet/topic/${esc(ctopic)}/message/${e.cs}" target="_blank" rel="noopener">${e.ck}</a>` : e.ck);
+  return `<strong>${esc(actionText(e))}</strong>${tx}${call ? `<br><span class="muted">Critic: ${call}</span>` : ""}`;
 };
+
+// The critic's first reviews of a trade on testnet, 4 Dec 2026 (consensus timestamps of its HCS messages).
+const CRITIC_PROOF = [
+  ["demo buy of 3 HBAR", "1796422332.675002410"],
+  ["demo sell of the position", "1796422396.957190104"],
+] as const;
 
 const replayed = (iso: string) => `replayed at ${iso.slice(0, 16).replace("T", " ")}, not live`;
 
@@ -47,7 +54,7 @@ export function logSummary(list: Logged[]): string {
   return html;
 }
 
-export function logTable(list: Logged[], topic: string): string {
+export function logTable(list: Logged[], topic: string, ctopic = ""): string {
   if (list.length === 0) return "<p>The agent has not posted a decision yet.</p>";
   const rows = list
     .map(
@@ -58,7 +65,7 @@ export function logTable(list: Logged[], topic: string): string {
         `<td data-label="Verdict">${verdictTag(e.verdict)} <span class="muted">${esc(pc(e.pct))}</span>${e.fwd ? `<br><span class="muted">${esc(e.fwd)}</span>` : ""}</td>` +
         `<td data-label="Signal">${esc(e.signal)}${e.at ? `<br><span class="muted">${esc(replayed(e.at))}</span>` : ""}</td>` +
         `<td data-label="Reason">${esc(e.reason)}${e.guard ? `<br><span class="muted">Guardrail: ${esc(e.guard)}</span>` : ""}</td>` +
-        `<td data-label="Action">${actionCell(e)}</td>` +
+        `<td data-label="Action">${actionCell(e, ctopic)}</td>` +
         `</tr>`,
     )
     .join("");
@@ -324,13 +331,20 @@ export async function renderAgent(app: HTMLElement) {
     if (slot.isConnected) await fillAgentEns(slot, AGENT_NAME, AGENT_KEYS, /^\d+$/.test(agentId) ? agentId : "");
   })();
   try {
-    const topic = ((await (await fetch("./agent.json")).json()) as { topic_id?: string }).topic_id ?? "";
+    const cfg = (await (await fetch("./agent.json")).json()) as { topic_id?: string; critic_topic_id?: string };
+    const topic = cfg.topic_id ?? "";
+    const ctopic = TOPIC_RE.test(cfg.critic_topic_id ?? "") ? cfg.critic_topic_id! : "";
     if (!TOPIC_RE.test(topic)) throw new Error("The agent has no topic yet.");
     const list = await fetchLog(topic);
     box.innerHTML =
       `<p class="sentence">Topic <a href="https://hashscan.io/testnet/topic/${esc(topic)}" target="_blank" rel="noopener">${esc(topic)}</a> on Hedera testnet, latest 25 decisions.</p>` +
+      (ctopic
+        ? `<p class="sentence">A second agent, the critic, reviews each decision before any swap: it re-reads this log, the balances, the verdict and the signal, and checks the trade against the limits. ` +
+          `It posts concur or veto with a one-line reason to its own topic <a href="https://hashscan.io/testnet/topic/${esc(ctopic)}" target="_blank" rel="noopener">${esc(ctopic)}</a>. A veto turns the trade into a hold. ` +
+          `Its first reviews of trades, both concur: ${CRITIC_PROOF.map(([what, ts]) => `<a href="https://hashscan.io/testnet/transaction/${ts}" target="_blank" rel="noopener">${what}</a>`).join(", ")}.</p>`
+        : "") +
       (list.length ? logSummary(list) : "") +
-      logTable(list, topic);
+      logTable(list, topic, ctopic);
   } catch (e) {
     box.innerHTML = `<ul class="err"><li>${esc((e as Error).message)}</li></ul>`;
   }

@@ -158,11 +158,16 @@ public/registry.json ──> each rule: verdict again (backtest + 1,000 twins on
 Binance live candles ──> the rule's signal at the last closed bar (entry / exit / none)
 decision log on HCS  ──> the rule's position and today's spend
 facts ──> Claude (claude-sonnet-5-5, JSON schema answer) ──> guard() in code ──> buy / sell / hold
-buy / sell ──> SaucerSwap V1 router on Hedera testnet (HBAR <-> SAUCE)
+decision ──> critic agent (own read of log, balances, verdict, signal) ──> concur / veto on the critic's HCS topic
+concurred buy / sell ──> SaucerSwap V1 router on Hedera testnet (HBAR <-> SAUCE)
 every decision ──> one message on the agent's HCS topic ──> #/agent page and HashScan
 ```
 
-`src/agent.ts` holds the decision logic, limits and log format (no SDK, shared with the page and the tests). `scripts/agent.ts` runs it: Claude call, swap, topic message.
+`src/agent.ts` holds the decision logic, limits and log format (no SDK, shared with the page and the tests). `src/critic.ts` holds the critic's checks. `scripts/agent.ts` runs both: Claude call, critic review, swap, topic messages.
+
+### Critic agent
+
+A second agent reviews every decision before any money moves. It does not trust the facts the first agent was given: for a buy or sell it reads the decision log from the mirror node again, the account balances, recomputes the rule's verdict and reads the signal on fresh candles. Then it checks the trade with fixed rules: a buy needs PASS, an entry signal, no open position, at most 5 HBAR, room under the 15 HBAR day limit counted from the log, and 20 HBAR left after it; a sell needs a position on the log that the account really holds. It posts `{rule, of, call, why}` (`call` is `concur` or `veto`, `why` one line) to its own topic, `critic_topic_id` in `public/agent.json`. A veto turns the trade into a hold and the decision message says why (`guard: "critic veto: ..."`); every decision message carries `ck` (the call) and `cs` (the critic message number). A trade the critic cannot check or cannot log is vetoed. Holds move no money and always get a concur. The critic makes no model call: rules only, so a run costs nothing extra but one HCS message per decision. It runs in the same process and with the same testnet account as the agent, not as a separate service.
 
 ### How it decides
 
@@ -187,6 +192,8 @@ The registry rules today are three examples (FAIL or INDISTINGUISHABLE FROM LUCK
 ### On testnet
 
 Decision topic `0.0.11726110`: https://hashscan.io/testnet/topic/0.0.11726110. Four runs so far: the registry rules held every time. Demo buy, 3 HBAR for SAUCE (signal replayed at 2024-02-26): https://hashscan.io/testnet/transaction/0.0.11702593-1796375854-436151016. Demo sell of the whole position (replayed at 2024-04-14): https://hashscan.io/testnet/transaction/0.0.11702593-1796375902-801540678. Message 9 is an earlier buy that reverted ("Safe token transfer failed!") because the swap output went to the account's long-zero address; the agent logged it as not executed, and swaps now pay out to the account's EVM alias.
+
+Critic topic `0.0.11735621`: https://hashscan.io/testnet/topic/0.0.11735621. First two runs with the critic, 4 Dec 2026 (demo signal replayed at 2024-02-26, then 2024-04-14): it concurred with 12 holds, the demo buy of 3 HBAR (review https://hashscan.io/testnet/transaction/1796422332.675002410, swap https://hashscan.io/testnet/transaction/0.0.11702593-1796422330-400435937) and the sell of the whole position (review https://hashscan.io/testnet/transaction/1796422396.957190104, swap https://hashscan.io/testnet/transaction/0.0.11702593-1796422395-157380161). No veto on testnet yet: the critic only vetoes when its own read disagrees with the agent's, and in these runs it agreed. The veto path is covered by `tests/critic.test.ts`.
 
 ### DEX
 

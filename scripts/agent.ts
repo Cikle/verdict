@@ -21,7 +21,8 @@ import {
   TopicMessageSubmitTransaction,
   type TransactionId,
 } from "@hashgraph/sdk";
-import { AGENT_PROMPT, DECISION_SCHEMA, DEMO, decisionText, encodeLog, factsMessage, fetchLog, guard, liveSignal, positionOf, spentSince, type Decision, type Facts, type LogEntry } from "../src/agent";
+import { AGENT_PROMPT, DECISION_SCHEMA, DEMO, decisionText, encodeLog, factsMessage, fetchLog, guard, liveSignal, positionOf, spentSince, type Decision, type Facts, type LogEntry, type Logged } from "../src/agent";
+import { applyReview, criticEntry, review, type CriticState, type Review } from "../src/critic";
 import { BAR_MS, fetchCandles, sliceWindow } from "../src/data";
 import { ruleHash } from "../src/hash";
 import { MIRROR } from "../src/hedera";
@@ -190,15 +191,45 @@ async function signalOf(rule: Rule, at: number) {
   return liveSignal(rule, k);
 }
 
-async function topicId(): Promise<string | null> {
-  const saved = existsSync(AGENT_JSON) ? (JSON.parse(readFileSync(AGENT_JSON, "utf8")) as { topic_id?: string }).topic_id : undefined;
-  if (saved || dry) return saved ?? null;
-  // The submit key means only the agent can post to the topic.
-  const r = await (await new TopicCreateTransaction().setTopicMemo("verdict agent decisions v1").setSubmitKey(key.publicKey).execute(client)).getReceipt(client);
+/** The topic saved under `field` in public/agent.json, created on first use (not in a dry run). */
+async function topicId(field: "topic_id" | "critic_topic_id", memo: string): Promise<string | null> {
+  const saved: Record<string, string> = existsSync(AGENT_JSON) ? JSON.parse(readFileSync(AGENT_JSON, "utf8")) : { network: "testnet" };
+  if (saved[field] || dry) return saved[field] ?? null;
+  // The submit key means only this account can post to the topic.
+  const r = await (await new TopicCreateTransaction().setTopicMemo(memo).setSubmitKey(key.publicKey).execute(client)).getReceipt(client);
   const id = r.topicId!.toString();
-  writeFileSync(AGENT_JSON, JSON.stringify({ network: "testnet", topic_id: id }, null, 2) + "\n");
-  console.log(`topic ${id}`);
+  writeFileSync(AGENT_JSON, JSON.stringify({ ...saved, [field]: id }, null, 2) + "\n");
+  console.log(`${field} ${id}`);
   return id;
+}
+
+/** The critic's own read of the state for one decision: the HCS log from the mirror node, balances, a fresh verdict and signal.
+ *  `local` are this run's swaps, which the mirror node may not show yet. Holds need no read. */
+async function criticState(t: Target, topic: string | null, now: number, signalAt: number, local: Logged[]): Promise<CriticState> {
+  const [mirrorLog, acct, v, signal] = await Promise.all([topic ? fetchLog(topic, true) : [], account(), verdictOf(t, now), signalOf(t.rule, signalAt)]);
+  const log = [...mirrorLog, ...local.filter((e) => !mirrorLog.some((m) => m.tx === e.tx))];
+  return { verdict: v.verdict, signal, position: positionOf(log, t.hash), tokens: acct.token ?? 0, spent: spentSince(log, now - (now % 86_400_000)), hbar: acct.hbar };
+}
+
+/** Run the critic on one decision and post its call. A trade it cannot check or log is vetoed; a hold goes on without a review. */
+async function critique(t: Target, d: Decision, topic: string | null, ctopic: string | null, now: number, signalAt: number, local: Logged[]) {
+  let rv: Review;
+  try {
+    rv = review(d, d.action === "hold" ? undefined : await criticState(t, topic, now, signalAt, local));
+  } catch (e) {
+    rv = { call: "veto", why: `critic could not read the state (${(e as Error).message.slice(0, 80)})` };
+  }
+  const ce = criticEntry(t.hash, d, rv);
+  console.log(`${t.hash.slice(0, 8)} critic: ${ce.call} ${ce.of}: ${ce.why}`);
+  if (dry || !ctopic) return { rv, seq: undefined };
+  try {
+    const rec = await new TopicMessageSubmitTransaction().setTopicId(ctopic).setMessage(JSON.stringify(ce)).execute(client).then((r) => r.getRecord(client));
+    console.log(`  critic logged #${rec.receipt.topicSequenceNumber} https://hashscan.io/testnet/transaction/${rec.consensusTimestamp.toString()}`);
+    return { rv, seq: Number(rec.receipt.topicSequenceNumber) };
+  } catch (e) {
+    if (d.action === "hold") return { rv, seq: undefined };
+    return { rv: { call: "veto" as const, why: `critic review not logged (${(e as Error).message.slice(0, 80)})` }, seq: undefined };
+  }
 }
 
 async function run() {
@@ -207,7 +238,8 @@ async function run() {
   const targets: Target[] = list.map((e) => ({ name: e.name, hash: e.hash, rule: e.rule, demo: false, registered_at: e.registered_at, hedera: e.hedera }));
   if (demo) targets.push({ ...DEMO, hash: await ruleHash(DEMO.rule), demo: true });
 
-  const topic = await topicId();
+  const topic = await topicId("topic_id", "verdict agent decisions v1");
+  const ctopic = await topicId("critic_topic_id", "verdict critic reviews v1");
   const log = topic ? await fetchLog(topic, true) : []; // a failed read stops the run: the limits need the log
   let spent = spentSince(log, now - (now % 86_400_000));
   let acct = await account();
@@ -227,8 +259,11 @@ async function run() {
       balance_hbar: acct.hbar,
       spent_today_hbar: spent,
     };
-    const d = await decide(f);
-    const entry: LogEntry = { v: 1, rule: t.hash, name: t.name.slice(0, 60), verdict: f.verdict, pct: f.percentile, signal: f.signal, action: d.action, size: d.size, reason: d.reason, ...(fwd ? { fwd } : {}), ...(d.guard ? { guard: d.guard } : {}), ...(t.demo ? { demo: true } : {}), ...(at ? { at } : {}) };
+    const proposed = await decide(f);
+    // The critic reviews before any money moves; a veto makes the trade a hold.
+    const c = await critique(t, proposed, topic, ctopic, now, demoAt !== null && t.demo ? demoAt : now, log.filter((e) => e.seq === 0));
+    const d = applyReview(proposed, c.rv);
+    const entry: LogEntry = { v: 1, rule: t.hash, name: t.name.slice(0, 60), verdict: f.verdict, pct: f.percentile, signal: f.signal, action: d.action, size: d.size, reason: d.reason, ...(fwd ? { fwd } : {}), ...(d.guard ? { guard: d.guard } : {}), ...(t.demo ? { demo: true } : {}), ...(at ? { at } : {}), ck: c.rv.call, ...(c.seq !== undefined ? { cs: c.seq } : {}) };
     if (d.action !== "hold" && !dry) {
       try {
         // Check the message fits before any money moves (worst-case tx and amt), so the post after the swap can't fail on size.

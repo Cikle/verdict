@@ -238,6 +238,8 @@ export interface LogEntry {
   demo?: boolean;
   at?: string; // demo replay only: ISO time of the past bar the signal was read at (absent = live)
   fwd?: string; // forward test progress while the verdict is NOT ENOUGH TRADES, e.g. "Forward test: 2 of 5 trades so far ..."
+  ck?: "concur" | "veto"; // the critic's call on this decision (src/critic.ts)
+  cs?: number; // sequence number of the critic's message on its own topic
 }
 
 /** Short structured text for the ENS record agent.decision, e.g. "buy r-2b56d543: verdict PASS, signal entry, 5 HBAR" or "hold r-2b56d543: verdict NOT ENOUGH TRADES, signal none". */
@@ -271,7 +273,9 @@ export function decodeLog(text: string): LogEntry | null {
       (m.tx === undefined || TX_RE.test(m.tx)) &&
       (m.at === undefined || (typeof m.at === "string" && !Number.isNaN(Date.parse(m.at)))) &&
       (m.fwd === undefined || typeof m.fwd === "string") &&
-      (m.amt === undefined || typeof m.amt === "number");
+      (m.amt === undefined || typeof m.amt === "number") &&
+      (m.ck === undefined || m.ck === "concur" || m.ck === "veto") &&
+      (m.cs === undefined || Number.isInteger(m.cs));
     return ok ? m : null;
   } catch {
     return null;
