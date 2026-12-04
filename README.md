@@ -1,3 +1,5 @@
+<img src="public/favicon.svg" width="48" height="48" alt="Verdict logo">
+
 # Verdict
 
 Verdict tests a trading idea against luck. You write the idea as an exact rule, Verdict freezes it with a hash, runs it over historical candles, and compares the result with 1,000 random "twins" that trade as often and stay in the market as long. The test itself runs entirely in the browser. The server has two optional AI parts: one drafts a rule from plain words (`/api/idea`), the other gives the Agent panel Claude's decision (`/api/decide`). Their API key stays on the server.
