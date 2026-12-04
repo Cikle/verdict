@@ -1,17 +1,50 @@
-import { MAX_DAY_HBAR, MAX_TRADE_HBAR, RESERVE_HBAR, fetchLog, type Logged } from "./agent";
+import { DEMO, MAX_DAY_HBAR, MAX_TRADE_HBAR, RESERVE_HBAR, fetchLog, guard, guardSteps, liveSignal, type DecideResponse, type Decision, type Facts, type Logged, type Signal } from "./agent";
+import { BAR_MS, fetchCandles, sliceWindow, type Candle } from "./data";
 import { esc, hashChip, pc, verdictTag } from "./format";
+import { ruleHash } from "./hash";
 import { consensusToIso, TOPIC_RE } from "./hedera";
 import { AGENT_KEYS, AGENT_NAME } from "./ens";
 import { fillAgentEns } from "./onchain";
+import { forwardProgressText } from "./explain";
+import { registryOnce, type RegistryEntry, type RegistryResult } from "./registry";
+import { forwardResult, forwardTrades } from "./view-verdict";
+import type { Rule } from "./rule";
+import { N_TWINS, runVerdict } from "./twins";
 
 const HEAD = `<thead><tr><th>Time</th><th>Rule</th><th>Verdict</th><th>Signal</th><th>Reason</th><th>Action</th></tr></thead>`;
 
+// SAUCE has 6 decimals; the log keeps raw token units.
+const actionText = (e: Logged) => (e.action === "buy" ? `Buy ${e.size} HBAR` : e.action === "sell" ? `Sell ${((e.amt ?? e.size) / 1e6).toFixed(2)} SAUCE` : "Hold");
+const txLink = (tx: string) => `<a href="https://hashscan.io/testnet/transaction/${esc(tx)}" target="_blank" rel="noopener">swap tx</a>`;
+
 const actionCell = (e: Logged) => {
-  // SAUCE has 6 decimals; the log keeps raw token units.
-  const what = e.action === "buy" ? `Buy ${e.size} HBAR` : e.action === "sell" ? `Sell ${((e.amt ?? e.size) / 1e6).toFixed(2)} SAUCE` : "Hold";
-  const tx = e.tx ? ` <a href="https://hashscan.io/testnet/transaction/${esc(e.tx)}" target="_blank" rel="noopener">swap tx</a>` : e.action === "hold" ? "" : " (not executed)";
-  return `<strong>${esc(what)}</strong>${tx}`;
+  const tx = e.tx ? ` ${txLink(e.tx)}` : e.action === "hold" ? "" : " (not executed)";
+  return `<strong>${esc(actionText(e))}</strong>${tx}`;
 };
+
+const replayed = (iso: string) => `replayed at ${iso.slice(0, 16).replace("T", " ")}, not live`;
+
+/** One line above the log: what the listed decisions add up to, and the newest executed trade. */
+export function logSummary(list: Logged[]): string {
+  const holds = list.filter((e) => !e.tx); // a buy or sell that did not execute held in effect
+  const trades = list.length - holds.length;
+  const parts = (
+    [
+      ["PASS", "PASS"],
+      ["FAIL", "FAIL"],
+      ["INDISTINGUISHABLE FROM LUCK", "luck"],
+      ["NOT ENOUGH TRADES", "not enough trades"],
+    ] as const
+  )
+    .map(([v, word]) => [holds.filter((e) => e.verdict === v).length, word] as const)
+    .filter(([n]) => n > 0)
+    .map(([n, word]) => `${n} ${word}`);
+  const s = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
+  let html = `<p class="sentence">${s(list.length, "decision")}: ${s(trades, "trade")}, ${s(holds.length, "hold")}${parts.length ? ` (${esc(parts.join(", "))})` : ""}.</p>`;
+  const last = list.find((e) => e.tx);
+  if (last) html += `<p class="sentence">Last trade: ${esc(actionText(last))} on ${esc(last.name)}, ${esc(consensusToIso(last.ts).slice(0, 10))}, ${txLink(last.tx!)}.</p>`;
+  return html;
+}
 
 export function logTable(list: Logged[], topic: string): string {
   if (list.length === 0) return "<p>The agent has not posted a decision yet.</p>";
@@ -22,7 +55,7 @@ export function logTable(list: Logged[], topic: string): string {
         `<td data-label="Time" class="n"><a href="https://hashscan.io/testnet/topic/${esc(topic)}/message/${e.seq}" target="_blank" rel="noopener">${esc(consensusToIso(e.ts).replace("T", " ").slice(0, 16))}</a></td>` +
         `<td data-label="Rule">${esc(e.name)}${e.demo ? ' <span class="tag">demo</span>' : ""}<br>${hashChip(e.rule)}</td>` +
         `<td data-label="Verdict">${verdictTag(e.verdict)} <span class="muted">${esc(pc(e.pct))}</span>${e.fwd ? `<br><span class="muted">${esc(e.fwd)}</span>` : ""}</td>` +
-        `<td data-label="Signal">${esc(e.signal)}${e.at ? `<br><span class="muted">replayed at ${esc(e.at.slice(0, 16).replace("T", " "))}, not live</span>` : ""}</td>` +
+        `<td data-label="Signal">${esc(e.signal)}${e.at ? `<br><span class="muted">${esc(replayed(e.at))}</span>` : ""}</td>` +
         `<td data-label="Reason">${esc(e.reason)}${e.guard ? `<br><span class="muted">Guardrail: ${esc(e.guard)}</span>` : ""}</td>` +
         `<td data-label="Action">${actionCell(e)}</td>` +
         `</tr>`,
@@ -31,14 +64,208 @@ export function logTable(list: Logged[], topic: string): string {
   return `<table class="list">${HEAD}<tbody>${rows}</tbody></table>`;
 }
 
+// ---- Live run panel: the agent's steps for one rule, in the browser, on a test account. Nothing is sent on-chain. ----
+
+interface Target {
+  name: string;
+  hash: string;
+  rule: Rule;
+  demo: boolean;
+  entry?: RegistryEntry; // set for registry rules with a forward test (hedera)
+}
+
+/** The facts for a forward-test rule, exactly as verdictOf() in scripts/agent.ts builds them. */
+export function forwardFacts(r: RegistryResult | null, trades: number, e: { rule: Rule; registered_at: string | null }, now: number) {
+  if (r) return { verdict: r.verdict as string, percentile: r.percentile, trades: r.trades, note: "forward test" };
+  const note =
+    now <= Date.parse(e.rule.window.end)
+      ? forwardProgressText(trades, e.registered_at ?? "")
+      : `Forward window closed ${e.rule.window.end.slice(0, 10)} with ${trades} trades (needs 5)`;
+  return { verdict: "NOT ENOUGH TRADES", percentile: 0, trades, note };
+}
+
+// The test account the dry run decides for.
+const TEST_ACCOUNT = { position: 0, balance_hbar: 100, spent_today_hbar: 0 };
+
+// Lets the browser draw the step just written before the next one blocks the main thread (the twins run synchronously).
+const paint = () => new Promise<void>((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+
+/** One numbered step: a title, "running..." until it settles, then its result or a one-line error. */
+function addStep(ol: HTMLElement, title: string) {
+  const li = document.createElement("li");
+  const head = `<strong>${esc(title)}</strong>`;
+  li.innerHTML = `${head} <span class="loading">running...</span>`;
+  ol.append(li);
+  return {
+    done: (html: string) => (li.innerHTML = `${head}<div>${html}</div>`),
+    fail: (msg: string) => (li.innerHTML = `${head}<p class="st no">${esc(msg)}</p>`),
+  };
+}
+
+/** Closed candles inside the rule's window, up to now. */
+async function windowCandles(rule: Rule, now: number): Promise<Candle[]> {
+  const bar = BAR_MS[rule.timeframe];
+  const start = Date.parse(rule.window.start);
+  const end = Math.min(Date.parse(rule.window.end), now);
+  if (end <= start) return [];
+  return sliceWindow(await fetchCandles(rule.asset, rule.timeframe, start, end), rule.window).filter((c) => c.t + bar <= now);
+}
+
+/** The signal now (live) or, for the demo rule, at the newest past bar in its window where it said "entry", so the whole buy path shows. */
+async function readSignal(t: Target, k: Candle[], now: number): Promise<{ signal: Signal; at?: string }> {
+  const bar = BAR_MS[t.rule.timeframe];
+  if (t.demo) {
+    // 400 bars of history per read, like signalOf() in scripts/agent.ts.
+    const at = (i: number) => liveSignal(t.rule, k.slice(Math.max(0, i - 399), i + 1));
+    for (let i = k.length - 1; i >= 0; i--) if (at(i) === "entry") return { signal: "entry", at: new Date(k[i]!.t + bar).toISOString() };
+    return { signal: k.length ? at(k.length - 1) : "none", at: k.length ? new Date(k[k.length - 1]!.t + bar).toISOString() : undefined };
+  }
+  const recent = (await fetchCandles(t.rule.asset, t.rule.timeframe, now - 400 * bar, now)).filter((c) => c.t + bar <= now);
+  return { signal: liveSignal(t.rule, recent) };
+}
+
+const guardList = (raw: unknown, f: Facts, d: Decision) =>
+  `<ul>${guardSteps(raw, f)
+    .map((s) => `<li>${esc(s.label)}: <span class="st${s.ok ? "" : " no"}">${s.ok ? "ok" : d.action === "buy" ? "cut" : "blocked"}</span></li>`)
+    .join("")}</ul>`;
+
+const decisionLine = (d: Decision) =>
+  `<p class="final"><strong>${d.action === "buy" ? `Would buy ${d.size} HBAR` : d.action === "sell" ? "Would sell the whole position" : "Holds"}</strong></p>` +
+  (d.guard ? `<p class="muted">Guardrail: ${esc(d.guard)}</p>` : "");
+
+let lastFacts: Facts | null = null;
+
+async function runAgent(t: Target, ol: HTMLElement, buttons: HTMLButtonElement[], pick: HTMLSelectElement) {
+  const now = Date.now();
+  ol.innerHTML = "";
+  document.getElementById("force-out")!.innerHTML = "";
+  lastFacts = null;
+  for (const b of buttons) b.disabled = true;
+  pick.disabled = true;
+  let s = addStep(ol, "Fetch candles");
+  try {
+    let k: Candle[] = [];
+    let verdict: string, percentile: number, trades: number, note: string;
+    if (t.entry) {
+      // Registered rules are judged on their forward test, like verdictOf() in scripts/agent.ts.
+      s.done(`<p>Registered rule: judged on candles since ${esc(t.entry.registered_at!.slice(0, 10))}.</p>`);
+      s = addStep(ol, "Forward test");
+      await paint();
+      const fr = await forwardResult(t.entry, now);
+      ({ verdict, percentile, trades, note } = forwardFacts(fr, fr ? 0 : await forwardTrades(t.entry, now), t.entry, now));
+      s.done(`<p>${verdictTag(verdict)} <span class="muted">${esc(verdict === "NOT ENOUGH TRADES" ? `${trades} trades. ${note}` : `${pc(percentile)} of twins beaten, ${trades} trades. ${note}`)}</span></p>`);
+    } else {
+      k = await windowCandles(t.rule, now);
+      s.done(`<p>${k.length} ${esc(t.rule.timeframe)} bars of ${esc(t.rule.asset)} from Binance, ${esc(t.rule.window.start.slice(0, 10))} to ${esc(day(Math.min(Date.parse(t.rule.window.end), now)))}.</p>`);
+
+      s = addStep(ol, `Run ${N_TWINS.toLocaleString("en-US")} random twins`);
+      await paint();
+      // Same as verdictOf() in scripts/agent.ts for a backtest: the rule's window, seeded by its hash.
+      const v = k.length >= 2 ? runVerdict(t.rule, k, t.hash) : null;
+      verdict = v?.verdict ?? "NOT ENOUGH TRADES";
+      percentile = v?.percentile ?? 0;
+      trades = v?.real.nTrades ?? 0;
+      s.done(`<p>${verdictTag(verdict)} <span class="muted">beat ${esc(pc(percentile))} of twins, ${trades} trades. PASS needs 95% and 5 trades.</span></p>`);
+      note = `backtest ${t.rule.window.start.slice(0, 10)} to ${t.rule.window.end.slice(0, 10)}${t.demo ? ", demo rule" : ""}`;
+    }
+
+    s = addStep(ol, "Read the signal");
+    const sig = await readSignal(t, k, now);
+    s.done(`<p>${esc(sig.signal)}${sig.at ? ` <span class="muted">${esc(replayed(sig.at))}</span>` : ""}</p>`);
+
+    const f: Facts = {
+      name: t.name.slice(0, 80),
+      hash: t.hash,
+      demo: t.demo,
+      verdict,
+      percentile,
+      trades,
+      ...(sig.at ? { note: `${note}; signal replayed at ${sig.at}, not live`, signal_at: sig.at } : { note }),
+      signal: sig.signal,
+      ...TEST_ACCOUNT,
+    };
+    lastFacts = f;
+    buttons[1]!.disabled = false; // Force a buy needs only the facts
+
+    s = addStep(ol, "Ask Claude");
+    let r: DecideResponse;
+    try {
+      const res = await fetch("/api/decide", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(f) });
+      r = (await res.json()) as DecideResponse;
+    } catch {
+      r = { ok: false, error: "The agent could not be reached. Try again in a minute." };
+    }
+    if (!r.ok) throw new Error(r.error);
+    const checks = r.decision.checks ?? [];
+    s.done((checks.length ? `<ul>${checks.map((c) => `<li>${esc(c)}</li>`).join("")}</ul>` : "") + `<p>${esc(r.decision.reason || "No reason given.")}</p>`);
+
+    s = addStep(ol, "Guardrails in code");
+    s.done(guardList(r.raw, f, r.decision));
+
+    s = addStep(ol, "Decision");
+    s.done(decisionLine(r.decision));
+  } catch (e) {
+    s.fail((e as Error).message);
+  } finally {
+    buttons[0]!.disabled = false;
+    pick.disabled = false;
+    // The picker was locked during the run, so the facts still match the picked rule.
+    buttons[1]!.disabled = !lastFacts;
+  }
+}
+
+/** Skips Claude: a 5 HBAR buy straight into the same guardrails, in the browser. */
+function forceBuy(out: HTMLElement) {
+  if (!lastFacts) return;
+  const raw = { action: "buy", size: MAX_TRADE_HBAR, reason: "forced by you" };
+  const d = guard(raw, lastFacts);
+  const blocked = guardSteps(raw, lastFacts).find((s) => !s.ok);
+  out.innerHTML =
+    `<p><strong>Forced buy of ${MAX_TRADE_HBAR} HBAR on ${esc(lastFacts.name)}, no model asked.</strong></p>` +
+    guardList(raw, lastFacts, d) +
+    (d.action === "buy" ? `<p>Every guardrail passed: this rule may buy.</p>` : `<p>Blocked by code: ${esc(blocked?.label ?? d.guard ?? "")}. The agent holds.</p>`);
+}
+
+async function mountRun(box: HTMLElement) {
+  const targets: Target[] = [{ ...DEMO, hash: await ruleHash(DEMO.rule), demo: true }];
+  try {
+    for (const e of await registryOnce()) targets.push({ name: e.name, hash: e.hash, rule: e.rule, demo: false, entry: e.hedera ? e : undefined });
+  } catch {
+    /* the demo rule alone still shows every step */
+  }
+  if (!box.isConnected) return;
+  box.innerHTML =
+    `<label>Rule<select id="run-rule">${targets.map((t, i) => `<option value="${i}">${esc(t.name)}</option>`).join("")}</select></label>` +
+    `<div class="try"><button id="run-go" type="button" class="primary">Run the agent</button><button id="run-force" type="button" disabled>Force a buy</button></div>` +
+    `<p class="muted">Test account: no position, ${TEST_ACCOUNT.balance_hbar} HBAR, nothing spent today.</p>` +
+    `<ol class="run" id="run-steps" aria-live="polite"></ol>` +
+    `<div id="force-out" aria-live="polite"></div>` +
+    `<p class="muted">Dry run: nothing is sent on-chain. The hourly agent makes the same call and trades on Hedera testnet; its decisions are in the log below.</p>`;
+  const go = document.getElementById("run-go") as HTMLButtonElement;
+  const force = document.getElementById("run-force") as HTMLButtonElement;
+  const pick = document.getElementById("run-rule") as HTMLSelectElement;
+  go.addEventListener("click", () => void runAgent(targets[Number(pick.value)]!, document.getElementById("run-steps")!, [go, force], pick));
+  pick.addEventListener("change", () => {
+    lastFacts = null; // the facts belong to the rule that ran; force needs a new run
+    force.disabled = true;
+    document.getElementById("force-out")!.innerHTML = "";
+  });
+  force.addEventListener("click", () => forceBuy(document.getElementById("force-out")!));
+}
+
 export async function renderAgent(app: HTMLElement) {
   app.innerHTML =
     `<h1>Agent</h1>` +
     `<p class="lead">The Verdict agent trades only rules that earned a PASS. Every run it recomputes each rule's verdict, reads its signal on live Binance candles, and asks Claude what to do. ` +
     `Code then enforces the limits: only PASS rules may buy, at most ${MAX_TRADE_HBAR} HBAR per trade and ${MAX_DAY_HBAR} HBAR per day, ${RESERVE_HBAR} HBAR always kept. ` +
-    `It swaps on SaucerSwap (Hedera testnet) and posts every decision to a Hedera topic. This list is read live from that topic.</p>` +
+    `It swaps on SaucerSwap (Hedera testnet) and posts every decision to a Hedera topic. The decision log below is read live from that topic.</p>` +
+    `<section class="live"><h2>Run the agent now</h2><p class="lead">Pick a rule and watch each step the agent takes, from the candles to Claude's answer and the guardrails in code.</p>` +
+    `<div id="run-box"><p class="loading">Loading the rules...</p></div></section>` +
     `<div id="agent-ens" aria-live="polite"></div>` +
+    `<h2>Decision log</h2>` +
     `<div id="log" aria-live="polite"><p class="loading">Reading the decision log from Hedera...</p></div>`;
+  void mountRun(document.getElementById("run-box")!);
   const box = document.getElementById("log")!;
   const slot = document.getElementById("agent-ens")!;
   // The identity block loads on its own; the log never waits for ens.json.
@@ -54,9 +281,11 @@ export async function renderAgent(app: HTMLElement) {
   try {
     const topic = ((await (await fetch("./agent.json")).json()) as { topic_id?: string }).topic_id ?? "";
     if (!TOPIC_RE.test(topic)) throw new Error("The agent has no topic yet.");
+    const list = await fetchLog(topic);
     box.innerHTML =
       `<p class="sentence">Topic <a href="https://hashscan.io/testnet/topic/${esc(topic)}" target="_blank" rel="noopener">${esc(topic)}</a> on Hedera testnet, latest 25 decisions.</p>` +
-      logTable(await fetchLog(topic), topic);
+      (list.length ? logSummary(list) : "") +
+      logTable(list, topic);
   } catch (e) {
     box.innerHTML = `<ul class="err"><li>${esc((e as Error).message)}</li></ul>`;
   }

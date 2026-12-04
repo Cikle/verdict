@@ -66,6 +66,7 @@ export interface Decision {
   size: number; // HBAR for a buy, token units for a sell, 0 for hold
   reason: string;
   guard?: string; // set when the code changed the model's answer
+  checks?: string[]; // the facts the model weighed; shown on the page, never logged (HCS size limit)
 }
 
 export const DECISION_SCHEMA = {
@@ -74,14 +75,16 @@ export const DECISION_SCHEMA = {
     action: { type: "string", enum: ["buy", "sell", "hold"] },
     size: { type: "number" },
     reason: { type: "string" },
+    checks: { type: "array", items: { type: "string" } },
   },
-  required: ["action", "size", "reason"],
+  required: ["action", "size", "reason", "checks"],
   additionalProperties: false,
 };
 
 export const AGENT_PROMPT = `You are the Verdict agent. You decide one action for one trading rule on a small test account.
 Verdict tests a rule against 1,000 random "twins" that trade as often and hold as long. PASS means the rule beat at least 95% of them; anything else means its result may be luck.
-You get the facts as JSON. Answer {action, size, reason}:
+You get the facts as JSON. Answer {action, size, reason, checks}:
+- checks: 2 to 4 short facts you weighed, each under 90 characters, e.g. "Verdict FAIL: 61st percentile, needs 95th".
 - "buy": open a position. size = HBAR to spend. Only sensible for a PASS rule whose signal is "entry" and that holds no position.
 - "sell": close the rule's position (size is ignored, the whole position is sold). Sensible when the signal is "exit" or the verdict no longer supports holding.
 - "hold": do nothing. size 0.
@@ -92,13 +95,81 @@ export const factsMessage = (f: Facts) => JSON.stringify(f);
 
 const round = (x: number, d: number) => Math.round(x * 10 ** d) / 10 ** d;
 
-/** Validate and clamp the model's answer. Anything that does not fit becomes hold. */
+type Raw = { action?: unknown; size?: unknown; reason?: unknown; checks?: unknown } | null;
+const validAnswer = (o: Raw): o is { action: Action; size: number } =>
+  !!o && typeof o === "object" && ["buy", "sell", "hold"].includes(o.action as string) && typeof o.size === "number" && Number.isFinite(o.size);
+
+/** Validate and clamp the model's answer. Anything that does not fit becomes hold. The model's checks ride along for display only. */
 export function guard(raw: unknown, f: Facts): Decision {
-  const o = raw as { action?: unknown; size?: unknown; reason?: unknown } | null;
+  const o = raw as Raw;
+  const checks = Array.isArray(o?.checks) ? o.checks.filter((c): c is string => typeof c === "string").map((c) => c.trim().slice(0, 90)).filter(Boolean).slice(0, 4) : [];
+  const d = guardAction(o, f);
+  return checks.length ? { ...d, checks } : d;
+}
+
+/** Every guard check in guard()'s order, with whether the answer passes it. All ok = guard() leaves the answer as it is. */
+export function guardSteps(raw: unknown, f: Facts): { label: string; ok: boolean }[] {
+  const o = raw as Raw;
+  const steps = [{ label: "The model's answer is a valid buy, sell or hold", ok: validAnswer(o) }];
+  if (!validAnswer(o) || o.action === "hold") return steps;
+  if (o.action === "sell") return [...steps, { label: "The rule holds a position to sell", ok: f.position > 0 }];
+  const cap = Math.min(MAX_TRADE_HBAR, MAX_DAY_HBAR - f.spent_today_hbar, f.balance_hbar - RESERVE_HBAR);
+  const want = round(o.size, 2);
+  const fits = (c: number) => round(Math.min(want, c), 2) >= want; // same rounding as guard()
+  return [
+    ...steps,
+    { label: "Only PASS rules may open a position", ok: f.verdict === "PASS" },
+    { label: "A buy needs an entry signal", ok: f.signal === "entry" },
+    { label: "No position open for this rule", ok: !(f.position > 0) },
+    { label: `At most ${MAX_TRADE_HBAR} HBAR per trade`, ok: fits(MAX_TRADE_HBAR) },
+    { label: `At most ${MAX_DAY_HBAR} HBAR per day (${round(f.spent_today_hbar, 2)} spent today)`, ok: fits(MAX_DAY_HBAR - f.spent_today_hbar) },
+    { label: `${RESERVE_HBAR} HBAR always kept (balance ${round(f.balance_hbar, 2)})`, ok: fits(f.balance_hbar - RESERVE_HBAR) },
+    { label: cap < MIN_TRADE_HBAR ? `At least ${MIN_TRADE_HBAR} HBAR of room under the limits` : `At least ${MIN_TRADE_HBAR} HBAR per trade`, ok: round(Math.min(want, cap), 2) >= MIN_TRADE_HBAR },
+  ];
+}
+
+/** POST /api/decide answer: the model's raw JSON and guard()'s result. */
+export type DecideResponse = { ok: true; raw: unknown; decision: Decision } | { ok: false; error: string };
+
+const VERDICTS = ["PASS", "FAIL", "INDISTINGUISHABLE FROM LUCK", "NOT ENOUGH TRADES"];
+const num = (x: unknown, lo: number, hi: number): x is number => typeof x === "number" && Number.isFinite(x) && x >= lo && x <= hi;
+
+/** Check facts sent by a browser before any model call. Returns a clean copy with only the known keys. */
+export function checkFacts(x: unknown): { ok: true; facts: Facts } | { ok: false; error: string } {
+  if (typeof x !== "object" || x === null || Array.isArray(x)) return { ok: false, error: "Send the facts as a JSON object." };
+  const b = x as Record<string, unknown>;
+  if (typeof b.name !== "string" || b.name.length > 80) return { ok: false, error: "name must be text of at most 80 characters" };
+  if (typeof b.hash !== "string" || !HASH_RE.test(b.hash)) return { ok: false, error: "hash must be a 64-character rule hash" };
+  if (typeof b.demo !== "boolean") return { ok: false, error: "demo must be true or false" };
+  if (typeof b.verdict !== "string" || !VERDICTS.includes(b.verdict)) return { ok: false, error: "unknown verdict" };
+  if (!num(b.percentile, 0, 1)) return { ok: false, error: "percentile must be 0 to 1" };
+  if (!num(b.trades, 0, 1e9)) return { ok: false, error: "trades must be a number" };
+  if (typeof b.note !== "string" || b.note.length > 200) return { ok: false, error: "note must be text of at most 200 characters" };
+  if (!["entry", "exit", "none"].includes(b.signal as string)) return { ok: false, error: "signal must be entry, exit or none" };
+  if (b.signal_at !== undefined && (typeof b.signal_at !== "string" || b.signal_at.length > 30 || Number.isNaN(Date.parse(b.signal_at))))
+    return { ok: false, error: "signal_at must be an ISO time" };
+  for (const k of ["position", "balance_hbar", "spent_today_hbar"]) if (!num(b[k], 0, 1e9)) return { ok: false, error: `${k} must be 0 to 1e9` };
+  const facts: Facts = {
+    name: b.name,
+    hash: b.hash,
+    demo: b.demo,
+    verdict: b.verdict,
+    percentile: b.percentile,
+    trades: b.trades,
+    note: b.note,
+    signal: b.signal as Signal,
+    ...(b.signal_at !== undefined ? { signal_at: b.signal_at as string } : {}),
+    position: b.position as number,
+    balance_hbar: b.balance_hbar as number,
+    spent_today_hbar: b.spent_today_hbar as number,
+  };
+  return { ok: true, facts };
+}
+
+function guardAction(o: Raw, f: Facts): Decision {
   const reason = typeof o?.reason === "string" ? o.reason.trim().slice(0, 280) : "";
   const hold = (g?: string): Decision => ({ action: "hold", size: 0, reason, ...(g ? { guard: g } : {}) });
-  if (!o || typeof o !== "object" || !["buy", "sell", "hold"].includes(o.action as string) || typeof o.size !== "number" || !Number.isFinite(o.size))
-    return hold("invalid answer from the model");
+  if (!validAnswer(o)) return hold("invalid answer from the model");
   if (o.action === "hold") return hold();
   if (o.action === "sell") return f.position > 0 ? { action: "sell", size: f.position, reason } : hold("no position to sell");
   // buy
@@ -106,9 +177,10 @@ export function guard(raw: unknown, f: Facts): Decision {
   if (f.signal !== "entry") return hold("buy needs an entry signal");
   if (f.position > 0) return hold("already holding this rule");
   const cap = Math.min(MAX_TRADE_HBAR, MAX_DAY_HBAR - f.spent_today_hbar, f.balance_hbar - RESERVE_HBAR);
-  const size = round(Math.min(o.size, cap), 2);
+  const want = round(o.size, 2); // a size that only loses digits to rounding is not "cut"
+  const size = round(Math.min(want, cap), 2);
   if (size < MIN_TRADE_HBAR) return hold(cap < MIN_TRADE_HBAR ? "spending limit reached" : "size too small");
-  return { action: "buy", size, reason, ...(size < o.size ? { guard: `size cut from ${round(o.size, 2)} to ${size} HBAR` } : {}) };
+  return { action: "buy", size, reason, ...(size < want ? { guard: `size cut from ${want} to ${size} HBAR` } : {}) };
 }
 
 /** One HCS message per decision. Short keys keep it under the 1024-byte single-chunk limit. */

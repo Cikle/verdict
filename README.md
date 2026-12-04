@@ -140,6 +140,8 @@ or open `https://sepolia.app.ens.domains/agent.verdict.eth?tab=records`, or call
 
 An AI agent that only trades rules that earned a verdict, and leaves a public record of every decision. Page: `#/agent` on the site, read live from the Hedera mirror node.
 
+"Run the agent now" on that page runs the same steps in the browser for one rule (candles, 1,000 twins, signal, Claude via `functions/api/decide.ts`, each guardrail with pass or fail) on a test account, as a dry run with nothing sent on-chain; "Force a buy" pushes a 5 HBAR buy past Claude to show the code refusing a non-PASS rule.
+
 ### Setup
 
 ```
