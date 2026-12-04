@@ -1,6 +1,6 @@
 # Verdict
 
-Verdict tests a trading idea against luck. You write the idea as an exact rule, Verdict freezes it with a hash, runs it over historical candles, and compares the result with 1,000 random "twins" that trade as often and stay in the market as long. The test itself runs entirely in the browser. The one server part is an optional AI helper that drafts a rule from plain words; its API key stays on the server.
+Verdict tests a trading idea against luck. You write the idea as an exact rule, Verdict freezes it with a hash, runs it over historical candles, and compares the result with 1,000 random "twins" that trade as often and stay in the market as long. The test itself runs entirely in the browser. The server has two optional AI parts: one drafts a rule from plain words (`/api/idea`), the other gives the Agent panel Claude's decision (`/api/decide`). Their API key stays on the server.
 
 Live: https://verdict-84k.pages.dev
 
@@ -10,7 +10,7 @@ Live: https://verdict-84k.pages.dev
 2. Leave the demo rule selected (ETH 4h above its 30-bar average) and press **Run the agent**. It loads candles, builds 1,000 twins on screen, streams Claude's answer, then checks each guardrail in code.
 3. Pick "Example: ETH oversold bounce" (a FAIL rule), press **Run the agent**, then **Force a buy**. The buy skips Claude and the code refuses it.
 
-Other pages: `#/` tests your own rule, `#/famous` tests six well-known rules, `#/registry` lists rules registered on Hedera.
+Other pages: `#/` tests your own rule, `#/famous` tests six well-known rules, `#/registry` lists rules registered on Hedera, `#/verify` checks a pasted rule against its hash.
 
 ![Verdict demo: test a rule, see the histogram and verdict, then the registry, agent and verify pages](docs/demo.gif)
 
@@ -37,7 +37,7 @@ Most backtests look good by luck. Try enough rules on one stretch of price histo
 On the test page the twins are built live and the histogram fills as they finish. Two checks sit beside the verdict:
 
 - Luck counter (`src/luck.ts`): it counts the different rules you have tested in this browser (localStorage) and raises the bar to rule out luck. After n tries the bar is 0.95^(1/n) (Šidák), so 10 tries need about 99.5%, not 95%. With 1,000 twins no bar above 99.9% can be measured, and the page says so.
-- Robustness check (`src/robust.ts`): the same rule on the other three markets (BTC, ETH, SOL, BNB) for the same period, and on the same market for the period right after the window. It reports "Holds up in k of n checks". A check counts only if it is a PASS; checks with fewer than 5 trades or a download error are left out.
+- Robustness check (`src/robust.ts`): the same rule on the other markets of BTC, ETH, SOL and BNB for the same period, and on the same market for the period right after the window. It reports "Holds up in k of n checks". A check counts only if it is a PASS; checks with fewer than 5 trades or a download error are left out.
 
 ## Rule format
 
@@ -242,7 +242,7 @@ The browser does all the testing. The servers only hold what has to be trusted b
 ## Quality
 
 - 211 unit tests (Vitest) on saved candles; forge tests for the hook and the ENS resolver; both run in CI.
-- Lighthouse 12, mobile run, 4 Dec 2026: Performance 92 to 99 and Accessibility 100 on all three pages; Best practices 100 and SEO 100 on the start page.
+- Lighthouse 12, mobile run, 4 Dec 2026: Performance 92 to 99 and Accessibility 100 on the start, registry and verdict pages; Best practices 100 and SEO 100 on the start page.
 - Keyboard and screen reader: every input has a label, the result area is a polite live region, the current page is marked with `aria-current`.
 
 ## Layout
