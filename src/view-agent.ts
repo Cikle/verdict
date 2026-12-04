@@ -5,7 +5,9 @@ import { ruleHash } from "./hash";
 import { consensusToIso, TOPIC_RE } from "./hedera";
 import { AGENT_KEYS, AGENT_NAME } from "./ens";
 import { fillAgentEns } from "./onchain";
-import { registryOnce } from "./registry";
+import { forwardProgressText } from "./explain";
+import { registryOnce, type RegistryEntry, type RegistryResult } from "./registry";
+import { forwardResult, forwardTrades } from "./view-verdict";
 import type { Rule } from "./rule";
 import { N_TWINS, runVerdict } from "./twins";
 
@@ -69,6 +71,17 @@ interface Target {
   hash: string;
   rule: Rule;
   demo: boolean;
+  entry?: RegistryEntry; // set for registry rules with a forward test (hedera)
+}
+
+/** The facts for a forward-test rule, exactly as verdictOf() in scripts/agent.ts builds them. */
+export function forwardFacts(r: RegistryResult | null, trades: number, e: { rule: Rule; registered_at: string | null }, now: number) {
+  if (r) return { verdict: r.verdict as string, percentile: r.percentile, trades: r.trades, note: "forward test" };
+  const note =
+    now <= Date.parse(e.rule.window.end)
+      ? forwardProgressText(trades, e.registered_at ?? "")
+      : `Forward window closed ${e.rule.window.end.slice(0, 10)} with ${trades} trades (needs 5)`;
+  return { verdict: "NOT ENOUGH TRADES", percentile: 0, trades, note };
 }
 
 // The test account the dry run decides for.
@@ -131,23 +144,34 @@ async function runAgent(t: Target, ol: HTMLElement, buttons: HTMLButtonElement[]
   for (const b of buttons) b.disabled = true;
   let s = addStep(ol, "Fetch candles");
   try {
-    const k = await windowCandles(t.rule, now);
-    s.done(`<p>${k.length} ${esc(t.rule.timeframe)} bars of ${esc(t.rule.asset)} from Binance, ${esc(t.rule.window.start.slice(0, 10))} to ${esc(day(Math.min(Date.parse(t.rule.window.end), now)))}.</p>`);
+    let k: Candle[] = [];
+    let verdict: string, percentile: number, trades: number, note: string;
+    if (t.entry) {
+      // Registered rules are judged on their forward test, like verdictOf() in scripts/agent.ts.
+      s.done(`<p>Registered rule: judged on candles since ${esc(t.entry.registered_at!.slice(0, 10))}.</p>`);
+      s = addStep(ol, "Forward test");
+      await paint();
+      ({ verdict, percentile, trades, note } = forwardFacts(await forwardResult(t.entry, now), await forwardTrades(t.entry, now), t.entry, now));
+      s.done(`<p>${verdictTag(verdict)} <span class="muted">${esc(trades ? `${pc(percentile)} of twins beaten, ${trades} trades. ${note}` : note)}</span></p>`);
+    } else {
+      k = await windowCandles(t.rule, now);
+      s.done(`<p>${k.length} ${esc(t.rule.timeframe)} bars of ${esc(t.rule.asset)} from Binance, ${esc(t.rule.window.start.slice(0, 10))} to ${esc(day(Math.min(Date.parse(t.rule.window.end), now)))}.</p>`);
 
-    s = addStep(ol, `Run ${N_TWINS.toLocaleString("en-US")} random twins`);
-    await paint();
-    // Same as verdictOf() in scripts/agent.ts for a backtest: the rule's window, seeded by its hash.
-    const v = k.length >= 2 ? runVerdict(t.rule, k, t.hash) : null;
-    const verdict = v?.verdict ?? "NOT ENOUGH TRADES";
-    const percentile = v?.percentile ?? 0;
-    const trades = v?.real.nTrades ?? 0;
-    s.done(`<p>${verdictTag(verdict)} <span class="muted">beat ${esc(pc(percentile))} of twins, ${trades} trades. PASS needs 95% and 5 trades.</span></p>`);
+      s = addStep(ol, `Run ${N_TWINS.toLocaleString("en-US")} random twins`);
+      await paint();
+      // Same as verdictOf() in scripts/agent.ts for a backtest: the rule's window, seeded by its hash.
+      const v = k.length >= 2 ? runVerdict(t.rule, k, t.hash) : null;
+      verdict = v?.verdict ?? "NOT ENOUGH TRADES";
+      percentile = v?.percentile ?? 0;
+      trades = v?.real.nTrades ?? 0;
+      s.done(`<p>${verdictTag(verdict)} <span class="muted">beat ${esc(pc(percentile))} of twins, ${trades} trades. PASS needs 95% and 5 trades.</span></p>`);
+      note = `backtest ${t.rule.window.start.slice(0, 10)} to ${t.rule.window.end.slice(0, 10)}${t.demo ? ", demo rule" : ""}`;
+    }
 
     s = addStep(ol, "Read the signal");
     const sig = await readSignal(t, k, now);
     s.done(`<p>${esc(sig.signal)}${sig.at ? ` <span class="muted">${esc(replayed(sig.at))}</span>` : ""}</p>`);
 
-    const note = `backtest ${t.rule.window.start.slice(0, 10)} to ${t.rule.window.end.slice(0, 10)}${t.demo ? ", demo rule" : ""}`;
     const f: Facts = {
       name: t.name.slice(0, 80),
       hash: t.hash,
@@ -193,7 +217,7 @@ function forceBuy(out: HTMLElement) {
   const d = guard(raw, lastFacts);
   const blocked = guardSteps(raw, lastFacts).find((s) => !s.ok);
   out.innerHTML =
-    `<p><strong>Forced buy of ${MAX_TRADE_HBAR} HBAR, no model asked.</strong></p>` +
+    `<p><strong>Forced buy of ${MAX_TRADE_HBAR} HBAR on ${esc(lastFacts.name)}, no model asked.</strong></p>` +
     guardList(raw, lastFacts, d) +
     (d.action === "buy" ? `<p>Every guardrail passed: this rule may buy.</p>` : `<p>Blocked by code: ${esc(blocked?.label ?? d.guard ?? "")}. The agent holds.</p>`);
 }
@@ -201,7 +225,7 @@ function forceBuy(out: HTMLElement) {
 async function mountRun(box: HTMLElement) {
   const targets: Target[] = [{ ...DEMO, hash: await ruleHash(DEMO.rule), demo: true }];
   try {
-    for (const e of await registryOnce()) targets.push({ name: e.name, hash: e.hash, rule: e.rule, demo: false });
+    for (const e of await registryOnce()) targets.push({ name: e.name, hash: e.hash, rule: e.rule, demo: false, entry: e.hedera ? e : undefined });
   } catch {
     /* the demo rule alone still shows every step */
   }
@@ -217,6 +241,11 @@ async function mountRun(box: HTMLElement) {
   const force = document.getElementById("run-force") as HTMLButtonElement;
   const pick = document.getElementById("run-rule") as HTMLSelectElement;
   go.addEventListener("click", () => void runAgent(targets[Number(pick.value)]!, document.getElementById("run-steps")!, [go, force]));
+  pick.addEventListener("change", () => {
+    lastFacts = null; // the facts belong to the rule that ran; force needs a new run
+    force.disabled = true;
+    document.getElementById("force-out")!.innerHTML = "";
+  });
   force.addEventListener("click", () => forceBuy(document.getElementById("force-out")!));
 }
 

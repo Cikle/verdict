@@ -124,7 +124,7 @@ export function guardSteps(raw: unknown, f: Facts): { label: string; ok: boolean
     { label: `At most ${MAX_TRADE_HBAR} HBAR per trade`, ok: fits(MAX_TRADE_HBAR) },
     { label: `At most ${MAX_DAY_HBAR} HBAR per day (${round(f.spent_today_hbar, 2)} spent today)`, ok: fits(MAX_DAY_HBAR - f.spent_today_hbar) },
     { label: `${RESERVE_HBAR} HBAR always kept (balance ${round(f.balance_hbar, 2)})`, ok: fits(f.balance_hbar - RESERVE_HBAR) },
-    { label: `At least ${MIN_TRADE_HBAR} HBAR per trade`, ok: round(Math.min(want, cap), 2) >= MIN_TRADE_HBAR },
+    { label: cap < MIN_TRADE_HBAR ? `At least ${MIN_TRADE_HBAR} HBAR of room under the limits` : `At least ${MIN_TRADE_HBAR} HBAR per trade`, ok: round(Math.min(want, cap), 2) >= MIN_TRADE_HBAR },
   ];
 }
 

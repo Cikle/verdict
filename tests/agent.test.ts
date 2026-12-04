@@ -22,7 +22,7 @@ import { sliceWindow } from "../src/data";
 import { ruleHash } from "../src/hash";
 import type { Rule } from "../src/rule";
 import { runVerdict } from "../src/twins";
-import { logSummary, logTable } from "../src/view-agent";
+import { forwardFacts, logSummary, logTable } from "../src/view-agent";
 import { loadFixture } from "./helpers";
 
 const H = "a".repeat(64);
@@ -92,6 +92,21 @@ describe("guard", () => {
   });
 });
 
+describe("forwardFacts", () => {
+  const e = { rule: { ...DEMO.rule, window: { start: "2026-12-01T00:00:00Z", end: "2026-12-31T00:00:00Z" } }, registered_at: "2026-12-02T10:00:00Z" };
+  const now = Date.parse("2026-12-04T00:00:00Z");
+  it("uses the forward result when there is one", () => {
+    const r = { verdict: "PASS" as const, percentile: 0.97, trades: 6, total_return: 0, buy_hold: 0, max_drawdown: 0, twins: 1000 };
+    expect(forwardFacts(r, 6, e, now)).toEqual({ verdict: "PASS", percentile: 0.97, trades: 6, note: "forward test" });
+  });
+  it("is NOT ENOUGH TRADES with progress text while the window is open, and when it has closed", () => {
+    const open = forwardFacts(null, 2, e, now);
+    expect(open).toMatchObject({ verdict: "NOT ENOUGH TRADES", percentile: 0, trades: 2 });
+    expect(open.note).toMatch(/2/);
+    expect(forwardFacts(null, 2, e, Date.parse("2027-01-02T00:00:00Z")).note).toBe("Forward window closed 2026-12-31 with 2 trades (needs 5)");
+  });
+});
+
 describe("guardSteps", () => {
   // Which step label goes with each guard() message.
   const MEANING: [RegExp, RegExp][] = [
@@ -100,8 +115,9 @@ describe("guardSteps", () => {
     [/only PASS/, /Only PASS/],
     [/entry signal/, /entry signal/],
     [/already holding/, /No position open/],
-    [/spending limit|size cut/, /per trade|per day|always kept/],
-    [/size too small/, /At least/],
+    [/spending limit reached/, /per trade|per day|always kept|room under the limits/],
+    [/size cut/, /per trade|per day|always kept/],
+    [/size too small/, /At least \S+ HBAR per trade/],
   ];
   const raws: unknown[] = [null, { action: "short", size: 1, reason: "" }, { action: "hold", size: 0, reason: "" }, { action: "sell", size: 1, reason: "" }];
   for (const s of [-3, 0, 0.1, 0.5, 1.234, 2, 4.999, 5, 5.004, 7, 1e9]) raws.push(buy(s));
