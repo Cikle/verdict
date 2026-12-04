@@ -128,7 +128,7 @@ ENS is how anyone finds and checks Verdict's agent and rules: a name per rule an
 
 Why ENS (what breaks without it):
 
-- The agent would trade whatever sits in a JSON file. It trades a rule only if `r-<hash8>.verdict.eth` resolves to exactly that rule's hash, and trades nothing if ENS can't be read ([`scripts/agent.ts` L215-L228](scripts/agent.ts#L215-L228)).
+- The agent would trade whatever sits in a JSON file. It trades a rule only if `r-<hash8>.verdict.eth` resolves to exactly that rule's hash, and trades nothing if ENS can't be read ([`scripts/agent.ts` L237-L250](scripts/agent.ts#L237-L250)).
 - Other agents would have no stable way in. From the one name `agent.verdict.eth` they get its MCP endpoint, ERC-8004 id (ENSIP-25), wallet and payment preference (ENSIP-31); the site and the MCP server's `get_agent` read these from ENS too, never from a file.
 - The agent's latest decision would sit only in a Hedera log. With Enhanced Access Control its own key writes `agent.decision` and `agent.hcs` on its name and nothing else; what it does, its wallet and payment records stay owner-only.
 
@@ -232,7 +232,7 @@ Once an hour, for each rule, in this order:
 3. **Code decides what is allowed.** The answer goes through [`guard()`](src/agent.ts#L120), which applies the rules in `guardAction` ([`src/agent.ts#L238`](src/agent.ts#L238)). The model cannot get past it.
 4. **The critic reviews.** A second agent checks the guarded decision against its own read of the state and posts concur or veto (see "Critic agent" above); a veto turns a trade into a hold.
 5. **Act.** A buy or sell becomes a SaucerSwap V1 swap: [`swap()`](scripts/agent.ts#L108) calls `swapExactETHForTokens` ([L115](scripts/agent.ts#L115)) or `swapExactTokensForETH` ([L130](scripts/agent.ts#L130)) after a router quote ([`routerQuote()`](src/hedera.ts#L14)).
-6. **Record.** Every decision, holds included, is one message on the HCS topic ([`TopicMessageSubmitTransaction`, scripts/agent.ts#L333](scripts/agent.ts#L333)), then the page reads it back from the mirror node. `#/agent` lists every executed trade above the log, with the swap transaction on HashScan, so a hold-only stretch never hides them.
+6. **Record.** Every decision, holds included, is one message on the HCS topic ([`TopicMessageSubmitTransaction`, scripts/agent.ts#L334](scripts/agent.ts#L334)), then the page reads it back from the mirror node. `#/agent` lists every executed trade above the log, with the swap transaction on HashScan, so a hold-only stretch never hides them.
 
 A buy above 5 HBAR is not cut to the cap: `guard()` turns it into a hold with a pending request id, logged to the topic and listed under "Waiting for approval" on `#/agent`. The owner runs `npm run approve -- <id>`, which posts `{"v":1,"approve":"<id>"}` to the topic with the agent's key (the topic's submit key, so nobody else can); the next run re-checks the verdict, position, day limit and reserve, buys at most the approved size and logs the tx with the request id. A request expires after 24 hours.
 

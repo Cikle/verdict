@@ -271,17 +271,18 @@ async function run() {
     }
   }
   let spent = spentSince(log, now - (now % 86_400_000));
-  let acct = await account();
   // Live Hedera data for the model; context only, the limits do not use it. Bought over x402 (0.01 HBAR); if that fails,
-  // read free from the mirror node and say so in the line; if both fail, leave it out.
+  // read free from the mirror node and say so in the line; if both fail, leave it out. Bought before the balance read,
+  // so the reserve check sees the payment.
   const market = dry
     ? await marketText().catch(() => undefined)
-    : await buyMarket(MARKET_URL, payingFetch(me.toString(), env.HEDERA_PRIVATE_KEY!))
+    : await (async () => buyMarket(MARKET_URL, payingFetch(me.toString(), env.HEDERA_PRIVATE_KEY!)))() // async: a throw in setup also falls back
         .then(({ market, tx }) => (console.log(`market line bought over x402, settlement ${tx}`), market))
         .catch(async (e: Error) => {
           console.warn(`warning: x402 purchase failed (${e.message.slice(0, 120)}), reading the mirror node directly`);
           return marketText().then((m) => `${m} [free read, x402 purchase failed]`).catch(() => undefined);
         });
+  let acct = await account();
   let last: Record<string, string> | null = null; // the last logged decision, written to ENS once at the end
 
   for (const t of targets) {
