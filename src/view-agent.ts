@@ -122,6 +122,13 @@ interface Target {
   rule: Rule;
   demo: boolean;
   entry?: RegistryEntry; // set for registry rules with a forward test (hedera)
+  known?: { verdict: string; percentile: number; trades: number }; // a rule tested on #/test: reuse that verdict, no second twin run
+}
+
+/** Facts for a rule tested on #/test but not registered: the test's verdict plus the live signal, on the pretend account. */
+export function customFacts(t: Target, signal: Signal) {
+  const k = t.known!;
+  return { name: t.name.slice(0, 80), hash: t.hash, demo: false, ...k, note: `tested on the test page, not registered; backtest ${t.rule.window.start.slice(0, 10)} to ${t.rule.window.end.slice(0, 10)}`, signal, ...TEST_ACCOUNT };
 }
 
 /** The facts for a forward-test rule, exactly as verdictOf() in scripts/agent.ts builds them. */
@@ -195,7 +202,7 @@ let lastFacts: Facts | null = null;
 let runId = 0;
 let runAbort: AbortController | null = null;
 
-async function runAgent(t: Target, ol: HTMLElement, buttons: HTMLButtonElement[], pick: HTMLSelectElement) {
+async function runAgent(t: Target, ol: HTMLElement, buttons: HTMLButtonElement[], pick?: HTMLSelectElement) {
   const now = Date.now();
   const id = ++runId;
   runAbort?.abort(); // a newer run stops the older one
@@ -206,8 +213,8 @@ async function runAgent(t: Target, ol: HTMLElement, buttons: HTMLButtonElement[]
   document.getElementById("force-out")!.innerHTML = "";
   lastFacts = null;
   for (const b of buttons) b.disabled = true;
-  pick.disabled = true;
-  let s = addStep(ol, "Fetch candles");
+  if (pick) pick.disabled = true;
+  let s = addStep(ol, t.known ? "Candles" : "Fetch candles");
   try {
     let k: Candle[] = [];
     let verdict: string, percentile: number, trades: number, note: string;
@@ -221,6 +228,12 @@ async function runAgent(t: Target, ol: HTMLElement, buttons: HTMLButtonElement[]
       if (stale()) return;
       ({ verdict, percentile, trades, note } = forwardFacts(fr, ft, t.entry, now));
       s.done(`<p>${verdictTag(verdict)} <span class="muted">${esc(verdict === "NOT ENOUGH TRADES" ? `${trades} trades. ${note}` : `${pc(percentile)} of twins beaten, ${trades} trades. ${note}`)}</span></p>`);
+    } else if (t.known) {
+      ({ verdict, percentile, trades } = t.known);
+      note = customFacts(t, "none").note;
+      s.done(`<p>Not needed: this rule was just tested above.</p>`);
+      s = addStep(ol, "Verdict from your test");
+      s.done(`<p>${verdictTag(verdict)} <span class="muted">${esc(verdict === "NOT ENOUGH TRADES" ? `${trades} trades.` : `${pc(percentile)} of twins beaten, ${trades} trades.`)}</span></p>`);
     } else {
       k = await windowCandles(t.rule, now);
       if (stale()) return;
@@ -306,7 +319,7 @@ async function runAgent(t: Target, ol: HTMLElement, buttons: HTMLButtonElement[]
   } finally {
     if (stale()) return;
     buttons[0]!.disabled = false;
-    pick.disabled = false;
+    if (pick) pick.disabled = false;
     // The picker was locked during the run, so the facts still match the picked rule.
     buttons[1]!.disabled = !lastFacts;
   }
@@ -322,6 +335,22 @@ function forceBuy(out: HTMLElement) {
     `<p><strong>Forced buy of ${MAX_TRADE_HBAR} HBAR on ${esc(lastFacts.name)}, no model asked.</strong></p>` +
     guardList(raw, lastFacts, d) +
     (d.action === "buy" ? `<p>Every guardrail passed: this rule may buy.</p>` : `<p>Blocked by code: ${esc(blocked?.label ?? d.guard ?? "")}. The agent holds.</p>`);
+}
+
+/** Under a #/test result: run the agent on the rule just tested. Same steps, guardrails and Force a buy as #/agent. */
+export function mountCustomRun(box: HTMLElement, name: string, rule: Rule, hash: string, known: NonNullable<Target["known"]>) {
+  box.innerHTML =
+    `<h3>Run the agent on this rule</h3>` +
+    `<p class="sentence">Watch the trading agent decide on the rule you just tested.</p>` +
+    `<p class="muted">This rule is not registered, so the real agent would never trade it. This shows what it would decide. Nothing is sent.</p>` +
+    `<div class="try"><button id="run-go" type="button" class="primary">Run the agent on this rule</button><button id="run-force" type="button" disabled>Force a buy</button></div>` +
+    `<p class="muted">Pretend account: ${TEST_ACCOUNT.balance_hbar} HBAR, no coins held, nothing spent today. Each run asks Claude once.</p>` +
+    `<ol class="run" id="run-steps" aria-live="polite"></ol><div id="force-out" aria-live="polite"></div>`;
+  const go = box.querySelector<HTMLButtonElement>("#run-go")!;
+  const force = box.querySelector<HTMLButtonElement>("#run-force")!;
+  lastFacts = null;
+  go.addEventListener("click", () => void runAgent({ name, hash, rule, demo: false, known }, box.querySelector("#run-steps")!, [go, force]));
+  force.addEventListener("click", () => forceBuy(box.querySelector("#force-out")!));
 }
 
 async function mountRun(box: HTMLElement) {
