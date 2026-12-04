@@ -4,11 +4,13 @@ import {
   MAX_DAY_HBAR,
   MAX_TRADE_HBAR,
   RESERVE_HBAR,
+  checkFacts,
   decisionText,
   decodeLog,
   encodeLog,
   fetchLog,
   guard,
+  guardSteps,
   liveSignal,
   positionOf,
   spentSince,
@@ -20,7 +22,7 @@ import { sliceWindow } from "../src/data";
 import { ruleHash } from "../src/hash";
 import type { Rule } from "../src/rule";
 import { runVerdict } from "../src/twins";
-import { logTable } from "../src/view-agent";
+import { logSummary, logTable } from "../src/view-agent";
 import { loadFixture } from "./helpers";
 
 const H = "a".repeat(64);
@@ -73,6 +75,97 @@ describe("guard", () => {
   });
   it("caps the reason length", () => {
     expect(guard({ action: "hold", size: 0, reason: "x".repeat(1000) }, facts()).reason).toHaveLength(280);
+  });
+  it("passes the model's checks through for display, cleaned, without changing the action", () => {
+    const checks = ["  Verdict FAIL: 61st percentile  ", 5, "", "y".repeat(200), "c", "d", "e"];
+    expect(guard({ ...buy(2), checks }, facts({ verdict: "FAIL" }))).toEqual({
+      action: "hold",
+      size: 0,
+      reason: "strong",
+      guard: "only PASS rules may open a position",
+      checks: ["Verdict FAIL: 61st percentile", "y".repeat(90), "c", "d"],
+    });
+    expect(guard({ ...buy(2), checks: "nope" }, facts())).toEqual({ action: "buy", size: 2, reason: "strong" });
+  });
+  it("does not call a size that only loses digits to rounding cut", () => {
+    expect(guard(buy(1.234), facts())).toEqual({ action: "buy", size: 1.23, reason: "strong" });
+  });
+});
+
+describe("guardSteps", () => {
+  // Which step label goes with each guard() message.
+  const MEANING: [RegExp, RegExp][] = [
+    [/invalid answer/, /valid buy, sell or hold/],
+    [/no position to sell/, /holds a position to sell/],
+    [/only PASS/, /Only PASS/],
+    [/entry signal/, /entry signal/],
+    [/already holding/, /No position open/],
+    [/spending limit|size cut/, /per trade|per day|always kept/],
+    [/size too small/, /At least/],
+  ];
+  const raws: unknown[] = [null, { action: "short", size: 1, reason: "" }, { action: "hold", size: 0, reason: "" }, { action: "sell", size: 1, reason: "" }];
+  for (const s of [-3, 0, 0.1, 0.5, 1.234, 2, 4.999, 5, 5.004, 7, 1e9]) raws.push(buy(s));
+  const fs: Facts[] = [];
+  for (const verdict of ["PASS", "FAIL"])
+    for (const signal of ["entry", "none"] as const)
+      for (const position of [0, 50])
+        for (const spent_today_hbar of [0, 10.333, 14.8, 15])
+          for (const balance_hbar of [1000, RESERVE_HBAR + 2, RESERVE_HBAR + 0.2]) fs.push(facts({ verdict, signal, position, spent_today_hbar, balance_hbar }));
+
+  it("all ok exactly when guard() leaves the answer alone, and the first failing step names guard()'s reason", () => {
+    let blocked = 0;
+    for (const raw of raws)
+      for (const f of fs) {
+        const steps = guardSteps(raw, f);
+        const d = guard(raw, f);
+        const bad = steps.find((s) => !s.ok);
+        expect(bad === undefined).toBe(d.guard === undefined);
+        if (bad) {
+          blocked++;
+          const m = MEANING.find(([g]) => g.test(d.guard!));
+          expect(m, d.guard).toBeDefined();
+          expect(bad.label).toMatch(m![1]);
+        }
+      }
+    expect(blocked).toBeGreaterThan(100);
+  });
+  it("lists only what applies to hold and sell, and every check for a buy", () => {
+    expect(guardSteps({ action: "hold", size: 0, reason: "" }, facts())).toHaveLength(1);
+    expect(guardSteps({ action: "sell", size: 0, reason: "" }, facts())).toEqual([
+      { label: expect.any(String), ok: true },
+      { label: "The rule holds a position to sell", ok: false },
+    ]);
+    expect(guardSteps(buy(2), facts()).map((s) => s.ok)).toEqual([true, true, true, true, true, true, true, true]);
+    expect(guardSteps({ action: "buy", size: 5, reason: "forced by you" }, facts({ verdict: "FAIL" })).find((s) => !s.ok)?.label).toBe("Only PASS rules may open a position");
+  });
+});
+
+describe("checkFacts", () => {
+  it("accepts good facts and returns only the known keys", () => {
+    const f = facts({ signal_at: "2024-02-26T00:00:00.000Z" });
+    expect(checkFacts({ ...f, extra: "x" })).toEqual({ ok: true, facts: f });
+    expect(checkFacts(facts())).toEqual({ ok: true, facts: facts() });
+  });
+  it("rejects wrong types, enums, ranges and sizes", () => {
+    const bad: Partial<Record<keyof Facts, unknown>>[] = [
+      { name: 5 },
+      { name: "x".repeat(81) },
+      { hash: "abc" },
+      { demo: "yes" },
+      { verdict: "MAYBE" },
+      { percentile: 1.5 },
+      { percentile: NaN },
+      { trades: "9" },
+      { note: "x".repeat(201) },
+      { signal: "short" },
+      { signal_at: "nope" },
+      { position: -1 },
+      { balance_hbar: Infinity },
+      { spent_today_hbar: 2e9 },
+      { balance_hbar: undefined },
+    ];
+    for (const b of bad) expect(checkFacts({ ...facts(), ...b }).ok, JSON.stringify(b)).toBe(false);
+    for (const b of [null, [], "x", 3]) expect(checkFacts(b).ok).toBe(false);
   });
 });
 
@@ -153,6 +246,23 @@ describe("decision log", () => {
     expect(logTable([{ ...e, at: "2024-02-26T00:00:00.000Z", seq: 3, ts: "1700000000.0" }], "0.0.9")).toContain("replayed at 2024-02-26 00:00, not live");
     expect(decodeLog(JSON.stringify({ ...e, at: "nope" }))).toBeNull();
     expect(logTable([], "0.0.9")).toMatch(/not posted/);
+  });
+  it("sums up trades and holds and links the newest executed trade", () => {
+    const at = (x: Partial<Logged>): Logged => ({ ...e, seq: 1, ts: "1700000000.0", ...x });
+    const hold = { action: "hold" as const, size: 0, tx: undefined, amt: undefined };
+    const list = [
+      at({ ...hold, verdict: "FAIL" }),
+      at({ ...hold, verdict: "FAIL" }),
+      at({ ...hold, verdict: "INDISTINGUISHABLE FROM LUCK" }),
+      at({ ...hold, verdict: "NOT ENOUGH TRADES" }),
+      at({ size: 4, name: "<r>", tx: "0.0.5-1700000000-999" }),
+      at({}),
+    ];
+    const html = logSummary(list);
+    expect(html).toContain("6 decisions: 2 trades, 4 holds (2 FAIL, 1 luck, 1 not enough trades).");
+    expect(html).toContain("Last trade: Buy 4 HBAR on &#60;r&#62;, 2023-11-14,");
+    expect(html).toContain("transaction/0.0.5-1700000000-999");
+    expect(logSummary([at(hold)])).toBe('<p class="sentence">1 decision: 0 trades, 1 hold (1 PASS).</p>');
   });
   it("reads the topic from the mirror node, newest first, following pages when asked", async () => {
     const b64 = (s: string) => Buffer.from(s).toString("base64");

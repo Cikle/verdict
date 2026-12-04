@@ -217,6 +217,20 @@ table.list tbody tr:hover { background: #ffffff05; }
 table.list td.n { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 12.5px; color: var(--muted); white-space: nowrap; }
 table.list td:last-child { text-align: right; padding-right: 0; }
 table.list thead th:last-child { text-align: right; padding-right: 0; }
+/* Agent live run: a plain numbered list, one step per line, no wider than the text column */
+.live { max-width: 64ch; }
+.live .try { margin-top: 12px; }
+.live label { max-width: 40ch; }
+ol.run { margin: 20px 0 0; padding-left: 1.6em; }
+ol.run > li { padding: 10px 0; border-bottom: 1px solid var(--line); }
+ol.run > li::marker { font: 13px var(--mono); color: var(--faint); }
+ol.run p, ol.run ul { margin: 4px 0 0; }
+ol.run ul { padding-left: 1.1em; }
+ol.run .loading { padding: 0; display: inline; }
+.st { font: 12.5px var(--mono); color: var(--muted); }
+.st.no { color: var(--bad); }
+.final { font-size: 17px; }
+#force-out:not(:empty) { margin-top: 16px; }
 .sk { display: inline-block; height: 10px; width: 70%; border-radius: 3px; background: #ffffff0d; vertical-align: middle; }
 
 @media (prefers-reduced-motion: reduce) {
