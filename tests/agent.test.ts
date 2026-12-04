@@ -4,6 +4,13 @@ import {
   MAX_DAY_HBAR,
   MAX_TRADE_HBAR,
   RESERVE_HBAR,
+  APPROVAL_TTL_MS,
+  approvalId,
+  approvalsOf,
+  decodeApprove,
+  encodeApprove,
+  executeApproved,
+  fetchTopic,
   checkFacts,
   decisionText,
   decodeLog,
@@ -59,11 +66,25 @@ describe("guard", () => {
     expect(guard(buy(2), facts({ position: 10 })).action).toBe("hold");
   });
   it("clamps to the per-trade, per-day and reserve limits", () => {
-    expect(guard(buy(1e9), facts())).toMatchObject({ action: "buy", size: MAX_TRADE_HBAR, guard: expect.stringMatching(/size cut/) });
-    expect(guard(buy(5), facts({ spent_today_hbar: MAX_DAY_HBAR - 1 }))).toMatchObject({ action: "buy", size: 1 });
+    expect(guard(buy(MAX_TRADE_HBAR), facts())).toEqual({ action: "buy", size: MAX_TRADE_HBAR, reason: "strong" });
+    expect(guard(buy(5), facts({ spent_today_hbar: MAX_DAY_HBAR - 1 }))).toMatchObject({ action: "buy", size: 1, guard: expect.stringMatching(/size cut/) });
     expect(guard(buy(5), facts({ spent_today_hbar: MAX_DAY_HBAR }))).toMatchObject({ action: "hold", guard: "spending limit reached" });
     expect(guard(buy(5), facts({ balance_hbar: RESERVE_HBAR + 2 }))).toMatchObject({ action: "buy", size: 2 });
     expect(guard(buy(5), facts({ balance_hbar: RESERVE_HBAR }))).toMatchObject({ action: "hold" });
+  });
+  it("holds a buy above the per-trade limit as a pending approval, with no partial buy", () => {
+    const d = guard(buy(8), facts(), 1_000);
+    expect(d).toEqual({ action: "hold", size: 0, reason: "strong", guard: "buy of 8 HBAR waits for human approval", approval: { id: approvalId(H, 1_000), size: 8 } });
+    expect(d.approval!.id).toMatch(/^[0-9a-f]{8}$/);
+    expect(approvalId(H, 1_001)).not.toBe(approvalId(H, 1_000));
+    expect(guard(buy(1e9), facts()).approval?.size).toBe(1e9);
+  });
+  it("a large order still needs every other check and room today", () => {
+    expect(guard(buy(8), facts({ verdict: "FAIL" })).approval).toBeUndefined();
+    expect(guard(buy(8), facts({ signal: "none" })).approval).toBeUndefined();
+    expect(guard(buy(8), facts({ position: 3 })).approval).toBeUndefined();
+    expect(guard(buy(8), facts({ spent_today_hbar: MAX_DAY_HBAR }))).toMatchObject({ action: "hold", guard: "spending limit reached" });
+    expect(guard(buy(8), facts({ balance_hbar: RESERVE_HBAR }))).not.toHaveProperty("approval");
   });
   it("turns zero, negative and tiny sizes into hold", () => {
     for (const s of [0, -3, 0.1]) expect(guard(buy(s), facts()).action).toBe("hold");
@@ -162,6 +183,7 @@ describe("guardSteps", () => {
     [/already holding/, /No position open/],
     [/spending limit reached/, /per trade|per day|always kept|room under the limits/],
     [/size cut/, /per trade|per day|always kept/],
+    [/waits for human approval/, /Buys above 5 HBAR wait for a human/],
     [/size too small/, /At least \S+ HBAR per trade/],
   ];
   const raws: unknown[] = [null, { action: "short", size: 1, reason: "" }, { action: "hold", size: 0, reason: "" }, { action: "sell", size: 1, reason: "" }];
@@ -198,6 +220,59 @@ describe("guardSteps", () => {
     ]);
     expect(guardSteps(buy(2), facts()).map((s) => s.ok)).toEqual([true, true, true, true, true, true, true, true]);
     expect(guardSteps({ action: "buy", size: 5, reason: "forced by you" }, facts({ verdict: "FAIL" })).find((s) => !s.ok)?.label).toBe("Only PASS rules may open a position");
+  });
+});
+
+describe("large-order approval", () => {
+  const ID = approvalId(H, 1_000);
+  const T0 = 1_000_000; // request time in seconds
+  const entry = (x: Partial<Logged>): Logged => ({ v: 1, rule: H, name: "r", verdict: "PASS", pct: 0.96, signal: "entry", action: "hold", size: 0, reason: "x", seq: 1, ts: `${T0}.0`, ...x });
+  const request = entry({ approval: { id: ID, size: 8 } });
+  const now = T0 * 1000 + 3_600_000;
+  const status = (log: Logged[], ap: { id: string; ts: string }[], at = now) => approvalsOf(log, ap, at).map((r) => r.status);
+
+  it("is pending until an approve message from after the request arrives", () => {
+    expect(status([request], [])).toEqual(["pending"]);
+    expect(status([request], [{ id: "00000000", ts: `${T0 + 5}.0` }])).toEqual(["pending"]); // another id
+    expect(status([request], [{ id: ID, ts: `${T0 - 5}.0` }])).toEqual(["pending"]); // before the request
+    expect(status([request], [{ id: ID, ts: `${T0 + 5}.0` }])).toEqual(["approved"]);
+    expect(approvalsOf([request], [], now)[0]).toMatchObject({ id: ID, rule: H, size: 8, at: T0 * 1000 });
+  });
+  it("executes once: a logged buy with the id closes it", () => {
+    const done = entry({ action: "buy", size: 5, tx: "0.0.5-1-1", ref: ID, seq: 2, ts: `${T0 + 4000}.0` });
+    expect(status([done, request], [{ id: ID, ts: `${T0 + 5}.0` }])).toEqual(["executed"]);
+    expect(approvalsOf([done, request], [{ id: ID, ts: `${T0 + 5}.0` }], now).filter((r) => r.status === "approved")).toHaveLength(0);
+    // a hold that only mentions the id (order not run) does not close it
+    expect(status([entry({ ref: ID, seq: 2 }), request], [{ id: ID, ts: `${T0 + 5}.0` }])).toEqual(["approved"]);
+  });
+  it("expires after 24 h, even with a late approval, and notes a logged expiry", () => {
+    const late = now + APPROVAL_TTL_MS;
+    expect(status([request], [], late)).toEqual(["expired"]);
+    expect(status([request], [{ id: ID, ts: `${T0 + 5}.0` }], late)).toEqual(["expired"]);
+    expect(status([request], [{ id: ID, ts: `${T0 + APPROVAL_TTL_MS / 1000 + 1}.0` }], now)).toEqual(["pending"]); // approval after the 24 h
+    expect(approvalsOf([request], [], late)[0]!.closed).toBe(false);
+    expect(approvalsOf([entry({ ref: ID, expired: true, seq: 2 }), request], [], late)[0]!.closed).toBe(true);
+  });
+  it("executeApproved re-checks the verdict, position, day limit and reserve, and caps the size", () => {
+    const a = { id: ID, size: 8 };
+    expect(executeApproved(a, facts())).toEqual({ action: "buy", size: 8, reason: expect.any(String), ref: ID });
+    expect(executeApproved(a, facts({ spent_today_hbar: 10 }))).toMatchObject({ action: "buy", size: 5, ref: ID, guard: expect.stringMatching(/cut to 5/) });
+    expect(executeApproved(a, facts({ balance_hbar: RESERVE_HBAR + 3 }))).toMatchObject({ action: "buy", size: 3 });
+    expect(executeApproved(a, facts({ verdict: "FAIL" }))).toMatchObject({ action: "hold", size: 0, ref: ID });
+    expect(executeApproved(a, facts({ position: 4 }))).toMatchObject({ action: "hold", size: 0 });
+    expect(executeApproved(a, facts({ spent_today_hbar: MAX_DAY_HBAR }))).toMatchObject({ action: "hold", guard: expect.stringMatching(/spending limit/) });
+  });
+  it("round-trips the approve message and reads it from the topic, ignoring look-alikes", async () => {
+    expect(decodeApprove(encodeApprove(ID))).toBe(ID);
+    for (const bad of ["junk", '{"v":1,"approve":"zz"}', '{"v":2,"approve":"abcdef12"}', '{"approve":"abcdef12"}']) expect(decodeApprove(bad)).toBeNull();
+    expect(decodeLog(encodeLog(request))?.approval).toEqual({ id: ID, size: 8 });
+    expect(decodeLog(JSON.stringify({ ...request, approval: { id: "no", size: 1 } }))).toBeNull();
+    const b64 = (s: string) => Buffer.from(s).toString("base64");
+    const fake = (async () => ({ ok: true, status: 200, json: async () => ({ messages: [{ message: b64(encodeApprove(ID)), sequence_number: 2, consensus_timestamp: "7.0" }, { message: b64(encodeLog(request)), sequence_number: 1, consensus_timestamp: "5.0" }] }) }) as Response) as unknown as typeof fetch;
+    const r = await fetchTopic("0.0.9", false, fake);
+    expect(r.approvals).toEqual([{ id: ID, ts: "7.0" }]);
+    expect(r.log.map((x) => x.seq)).toEqual([1]);
+    expect(approvalsOf(r.log, r.approvals, 10_000).map((x) => x.status)).toEqual(["approved"]);
   });
 });
 
