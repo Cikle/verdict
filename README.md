@@ -95,7 +95,7 @@ An AI agent that only trades rules that earned a verdict, and leaves a public re
 HEDERA_ENV_FILE=<path to env file> ANTHROPIC_KEY_FILE=<path to key file> npx vite-node scripts/agent.ts --once [--demo | --demo-at <ISO time>] [--dry-run]
 ```
 
-The env file is the same as for `register.ts`; the key file holds an Anthropic API key. Neither is ever printed. Instead of the env vars, the two paths can sit in a gitignored file `agent.paths` (same `KEY=value` lines). `--dry-run` decides but sends nothing (no swap, no topic message). Without `--once` the agent runs every hour. `npx vite-node scripts/probe.ts` checks the DEX ids and prints a 1 HBAR quote without sending anything.
+The env file is the same as for `register.ts`; the key file holds an Anthropic API key. Neither is ever printed. Instead of the env vars, the two paths can sit in a gitignored file `agent.paths` (same `KEY=value` lines). `--demo-at` also turns on `--demo`. `--dry-run` decides but sends nothing (no swap, no topic message). Without `--once` the agent runs every hour. `npx vite-node scripts/probe.ts` checks the DEX ids and prints a 1 HBAR quote without sending anything.
 
 ### Architecture
 
@@ -168,7 +168,7 @@ The browser does all the testing. The servers only hold what has to be trusted b
 
 ## Quality
 
-- 111 unit tests (Vitest) on saved candles; forge tests for the hook and the ENS resolver; both run in CI.
+- 113 unit tests (Vitest) on saved candles; forge tests for the hook and the ENS resolver; both run in CI.
 - Lighthouse 12, mobile run, 4 Dec 2026: Performance 92 to 99 and Accessibility 100 on all three pages; Best practices 100 and SEO 100 on the start page.
 - Keyboard and screen reader: every input has a label, the result area is a polite live region, the current page is marked with `aria-current`.
 

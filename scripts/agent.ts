@@ -115,9 +115,15 @@ async function swap(d: Decision, associated: boolean): Promise<{ tx: string; amt
   const min = (await quote(BigInt(amt), [sol(TOKEN), sol(WHBAR)])) * BigInt(Math.round((1 - SLIPPAGE) * 1000)) / 1000n;
   await (await new AccountAllowanceApproveTransaction().approveTokenAllowance(TOKEN, me, AccountId.fromString(ROUTER.toString()), amt).execute(client)).getReceipt(client);
   const p = new ContractFunctionParameters().addUint256(amt).addUint256(Number(min)).addAddressArray([sol(TOKEN), sol(WHBAR)]).addAddress(recipient).addUint256(deadline);
-  const r = await new ContractExecuteTransaction().setContractId(ROUTER).setGas(1_000_000).setFunction("swapExactTokensForETH", p).execute(client);
-  await r.getReceipt(client);
-  return { tx: mirrorTx(r.transactionId), amt };
+  try {
+    const r = await new ContractExecuteTransaction().setContractId(ROUTER).setGas(1_000_000).setFunction("swapExactTokensForETH", p).execute(client);
+    await r.getReceipt(client);
+    return { tx: mirrorTx(r.transactionId), amt };
+  } catch (e) {
+    // Don't leave the router with an open allowance.
+    await (await new AccountAllowanceApproveTransaction().approveTokenAllowance(TOKEN, me, AccountId.fromString(ROUTER.toString()), 0).execute(client)).getReceipt(client).catch(() => {});
+    throw e;
+  }
 }
 
 async function decide(f: Facts): Promise<Decision> {
@@ -204,6 +210,8 @@ async function run() {
     const entry: LogEntry = { v: 1, rule: t.hash, name: t.name.slice(0, 60), verdict: f.verdict, pct: f.percentile, signal: f.signal, action: d.action, size: d.size, reason: d.reason, ...(d.guard ? { guard: d.guard } : {}), ...(t.demo ? { demo: true } : {}), ...(at ? { at } : {}) };
     if (d.action !== "hold" && !dry) {
       try {
+        // Check the message fits before any money moves (worst-case tx and amt), so the post after the swap can't fail on size.
+        encodeLog({ ...entry, tx: "0.0.9999999999-9999999999-999999999", amt: Number.MAX_SAFE_INTEGER });
         const s = await swap(d, acct.token !== null);
         Object.assign(entry, s);
         if (d.action === "buy") spent += d.size;
@@ -215,8 +223,15 @@ async function run() {
     }
     console.log(`${t.hash.slice(0, 8)} ${f.verdict} signal=${f.signal} -> ${entry.action} ${entry.size}${entry.tx ? ` tx ${entry.tx}` : ""}${entry.guard ? ` [${entry.guard}]` : ""}: ${entry.reason}`);
     if (!dry && topic) {
-      const r = await (await new TopicMessageSubmitTransaction().setTopicId(topic).setMessage(encodeLog(entry)).execute(client)).getReceipt(client);
-      console.log(`  logged #${r.topicSequenceNumber} https://hashscan.io/testnet/topic/${topic}/message/${r.topicSequenceNumber}`);
+      try {
+        const r = await (await new TopicMessageSubmitTransaction().setTopicId(topic).setMessage(encodeLog(entry)).execute(client)).getReceipt(client);
+        console.log(`  logged #${r.topicSequenceNumber} https://hashscan.io/testnet/topic/${topic}/message/${r.topicSequenceNumber}`);
+      } catch (e) {
+        if (!entry.tx) throw e; // nothing was swapped: the limits are still right, the loop retries
+        // A swap with no log line would undercount position and daily spend on the next run: stop.
+        console.error(`swap ${entry.tx} went through but logging it failed: ${(e as Error).message}`);
+        process.exit(1);
+      }
     }
   }
 }
