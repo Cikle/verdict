@@ -3,11 +3,11 @@ const H = 350;
 // Rows and margins fit the phone label size (28 viewBox units, ~16px at 390 px wide).
 const PAD = { l: 8, r: 8, t: 132, b: 44 };
 const BINS = 60;
-const ROW = [28, 70, 112]; // label rows: your rule, 95% bar, median
+const ROW = [28, 70, 112]; // label rows: pass line, median, your rule (lowest, so its line crosses no other label)
 
 const pct = (x: number) => `${x > 0 ? "+" : x < 0 ? "−" : ""}${Math.abs(x * 100).toFixed(0)}%`;
 
-/** SVG histogram of twin returns with your rule, the 95% bar and the median marked. `twins` need not be sorted. */
+/** SVG histogram of twin returns with your rule, the pass line (95th-percentile twin) and the median marked. `twins` need not be sorted. */
 export function histogramSvg(twins: number[], real: number): string {
   const s = [...twins].sort((a, b) => a - b);
   const n = s.length;
@@ -33,7 +33,8 @@ export function histogramSvg(twins: number[], real: number): string {
 
   const mark = (v: number, row: number, cls: string, label: string, stroke: string, extra: string) => {
     const mx = x(v);
-    const end = mx > W * 0.55;
+    const w = label.length * 17; // ~0.6em per char at the 28-unit mono label size
+    const end = mx + 7 + w > W - PAD.r; // label goes right of its own line unless it would run off the chart
     const tx = (mx + (end ? -7 : 7)).toFixed(1);
     return [
       `<line class="${cls}" x1="${mx.toFixed(1)}" x2="${mx.toFixed(1)}" y1="${ROW[row]! - 12}" y2="${base}" stroke="${stroke}" ${extra}/>`,
@@ -42,9 +43,9 @@ export function histogramSvg(twins: number[], real: number): string {
   };
   // All lines first, then all labels, so a label's background stroke masks lines crossing it.
   const marks = [
-    mark(median, 2, "median", `median ${pct(median)}`, "#9095a0", 'stroke-width="1"'),
-    mark(bar95, 1, "bar95", `95% bar ${pct(bar95)}`, "#d7dae0", 'stroke-width="1" stroke-dasharray="4 4"'),
-    mark(real, 0, "real", `your rule ${pct(real)}`, "#c6f23f", 'stroke-width="2"'),
+    mark(median, 1, "median", `median ${pct(median)}`, "#9095a0", 'stroke-width="1"'),
+    mark(bar95, 0, "bar95", `pass line ${pct(bar95)}`, "#d7dae0", 'stroke-width="1" stroke-dasharray="4 4"'),
+    mark(real, 2, "real", `your rule ${pct(real)}`, real > bar95 ? "#c6f23f" : "#ff8f87", 'stroke-width="2"'),
   ];
 
   const ticks = [lo, hi, ...(lo < 0 && hi > 0 && x(0) - PAD.l > 110 && W - PAD.r - x(0) > 110 ? [0] : [])];
@@ -56,12 +57,13 @@ export function histogramSvg(twins: number[], real: number): string {
     .join("");
 
   return (
-    `<figure class="hist"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Histogram of ${n} twin returns: your rule ${pct(real)}, 95% bar ${pct(bar95)}, median ${pct(median)}">` +
+    `<figure class="hist"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Histogram of ${n} twin returns: your rule ${pct(real)}, pass line ${pct(bar95)}, median ${pct(median)}">` +
+    `<rect class="pass-zone" x="${x(bar95).toFixed(1)}" y="${ROW[0]! - 12}" width="${(W - PAD.r - x(bar95)).toFixed(1)}" height="${(base - ROW[0]! + 12).toFixed(1)}" fill="#c6f23f" fill-opacity="0.07"/>` +
     `<g class="bars">${bars}</g>` +
     `<line x1="${PAD.l}" x2="${W - PAD.r}" y1="${base}" y2="${base}" stroke="#ffffff33" stroke-width="1"/>` +
     tickText +
     marks.map((m) => m[0]).join("") +
     marks.map((m) => m[1]).join("") +
-    `</svg><figcaption>Total return of ${n.toLocaleString("en-US")} random twins with the same number of trades and holding lengths. To pass, your rule has to land right of the 95% bar.</figcaption></figure>`
+    `</svg><figcaption>Total return of ${n.toLocaleString("en-US")} random twins with the same number of trades and holding lengths. To pass, your rule has to land in the shaded zone right of the pass line, beating 95% of the twins.</figcaption></figure>`
   );
 }

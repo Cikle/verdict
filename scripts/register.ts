@@ -7,6 +7,7 @@ import { ruleHash } from "../src/hash";
 import { MIRROR, consensusToIso, encodeMessage, isHederaInfo, registerCheck, type HederaInfo } from "../src/hedera";
 import type { RegistryEntry } from "../src/registry";
 import { validateRule } from "../src/validate";
+import { readEnv } from "./env";
 
 const args = process.argv.slice(2);
 const dry = args.includes("--dry-run");
@@ -38,14 +39,6 @@ if (dry) {
   process.exit(0);
 }
 
-function readEnv(path: string): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const line of readFileSync(path, "utf8").split("\n")) {
-    const m = /^\s*([A-Z_]+)\s*=\s*(.*?)\s*$/.exec(line);
-    if (m) out[m[1]!] = m[2]!.replace(/^(["'])(.*)\1$/, "$2");
-  }
-  return out;
-}
 const envPath = process.env.HEDERA_ENV_FILE;
 if (!envPath) fail("HEDERA_ENV_FILE is not set");
 const env = readEnv(envPath!);

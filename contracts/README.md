@@ -60,7 +60,23 @@ Step 1 logs `token0`, `token1`, the pool id and the swap amounts. The gate reads
 
 Live run on Sepolia (4 Dec 2026): token0 `0x9aa2Ee2f59272aA53c443d409c3f50deb3fa9FE5`, token1 `0xbEa8a06768271E2CBB43CCAfef98668EbF9Fe9Da`, PASS swap [`0x5bc6f27d…`](https://sepolia.etherscan.io/tx/0x5bc6f27deddca800d081cffc3a2e9f8be9a3907eadafd0d07b1b4a5432aefd44), FAIL wallet `0x000000000000000000000000000000000000fA11` marked in [`0xd9b6c8b0…`](https://sepolia.etherscan.io/tx/0xd9b6c8b06b990d579eaf3c28972b59c6b2f0377443859d0940cbc335371ec846).
 
-3. FAIL swap, simulated (a reverting tx can't be broadcast). The pool key below is the live demo pool; for your own run, put the `token0`/`token1` from step 1 in it:
+### On-chain proof: PASS, refused, PASS (Sepolia, 4 Dec 2026)
+
+Same demo pool, same wallet (the gate owner `0x7FC760C3…4878`), three swaps in this order:
+
+1. PASS swap, allowed: [`0x5bc6f27d…`](https://sepolia.etherscan.io/tx/0x5bc6f27deddca800d081cffc3a2e9f8be9a3907eadafd0d07b1b4a5432aefd44). The wallet is PASS, the hook lets `beforeSwap` through and the swap settles. Status: Success.
+2. FAIL swap, refused: [`0x26f42c8f…`](https://sepolia.etherscan.io/tx/0x26f42c8f11641b1642f73c47cb03fb3a7be1ac7e479e83cde7414a9f118e520e). The wallet was first marked FAIL in [`0xdf6f0549…`](https://sepolia.etherscan.io/tx/0xdf6f05494e13d925d2bf31ea939594238bbcd63fdd11370eb513dc9e0d7e910c). The hook reverts `NotPassed(0x7FC7…4878)` ([`VerdictGate.sol` L81](src/VerdictGate.sol#L81)), the PoolManager wraps it, and the tx is mined with status Fail.
+3. PASS swap again, allowed: [`0xe4a65941…`](https://sepolia.etherscan.io/tx/0xe4a65941aeb7f7f35f3852733c3b3338f8da64218cc743c691ac54b03967b246). The wallet was marked PASS again in [`0x323ed832…`](https://sepolia.etherscan.io/tx/0x323ed8327bc3b8741e562bc9fec5e72224555ed31b81bd8bf28cdbe0c568d931) and the same swap goes through.
+
+Etherscan may show only "Fail" for tx 2; the reason is the revert data `WrappedError(gate, 0x575e24b4, NotPassed(wallet), 0xa9e35b2f)`, which you can decode by replaying it (`cast run 0x26f42c8f11641b1642f73c47cb03fb3a7be1ac7e479e83cde7414a9f118e520e --quick --rpc-url <sepolia rpc>`). The owner's PASS is restored, so the Registry page's PASS wallet still passes.
+
+To repeat it with your own key: `Demo.s.sol --sig "setMine(bool)" false`, then `Swap.s.sol`, then `setMine(true)` and `Swap.s.sol` again. `Swap.s.sol` has the demo pool's token addresses hard-coded. A refused swap needs forge to skip its simulation and a high gas limit, because forge will not broadcast a call that reverts in simulation:
+
+```
+forge script contracts/script/Swap.s.sol --root contracts --skip-simulation --gas-limit 10000000 --rpc-url https://ethereum-sepolia-rpc.publicnode.com --broadcast
+```
+
+A refusal can also be checked without sending anything, from any address that was never marked PASS. The pool key below is the live demo pool; for your own run, put the `token0`/`token1` from step 1 in it:
 
 ```
 cast call --from $FAIL_ADDR 0x9B6b46e2c869aa39918Db7f52f5557FE577B6eEe \

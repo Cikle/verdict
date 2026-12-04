@@ -22,6 +22,8 @@ import {VerdictGate} from "../src/VerdictGate.sol";
 contract Demo is Script {
     // Hedera forward-test rule, topic 0.0.11720065 msg #1 (public/registry.json)
     bytes32 public constant RULE_HASH = 0x2b56d5431ba524de7fb9545b116f43a13543819e46bbd93f0b6197a34b9e7846;
+    // default for setMine when GATE is not set
+    address constant SEPOLIA_GATE = 0x2875138e705CEAfc4B1c94133c84575E01BA0080;
     uint160 constant SQRT_PRICE_1_1 = 79228162514264337593543950336;
 
     function run() external returns (PoolKey memory key) {
@@ -71,6 +73,14 @@ contract Demo is Script {
         console.logInt(d.amount0());
         console.log("swap amount1 (received)");
         console.logInt(d.amount1());
+    }
+
+    /// setMine(bool): the owner marks its own wallet PASS (true) or FAIL (false) for RULE_HASH.
+    function setMine(bool pass) external {
+        uint256 pk = vm.envUint("PRIVATE_KEY");
+        vm.startBroadcast(pk);
+        VerdictGate(vm.envOr("GATE", SEPOLIA_GATE)).setVerdict(vm.addr(pk), RULE_HASH, pass);
+        vm.stopBroadcast();
     }
 
     function markFail() external {

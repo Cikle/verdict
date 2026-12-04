@@ -65,7 +65,15 @@ Add `--dry-run` to see the hash and message without sending anything. The first 
 
 ## On-chain gate (Uniswap v4, Sepolia)
 
-`contracts/` holds VerdictGate, a Uniswap v4 hook deployed on Sepolia at `0x2875138e705CEAfc4B1c94133c84575E01BA0080`. In a pool that uses it, a wallet can swap only if the Verdict attester marked it PASS for a rule hash; every other swap reverts with `NotPassed`. The demo script `contracts/script/Demo.s.sol` makes a gated pool with two test tokens and swaps from a PASS wallet; a wallet marked FAIL is refused (shown with `cast call`). The Registry page links the gate and the demo swap. Commands and the expected revert: `contracts/README.md`.
+`contracts/` holds VerdictGate, a Uniswap v4 hook deployed on Sepolia at `0x2875138e705CEAfc4B1c94133c84575E01BA0080`. In a pool that uses it, a wallet can swap only if the Verdict attester marked it PASS for a rule hash; every other swap reverts with `NotPassed`. The demo script `contracts/script/Demo.s.sol` makes a gated pool with two test tokens and swaps from a PASS wallet; the same wallet, once marked FAIL, is refused on-chain. The Registry page links the gate and the three swaps. Commands and the expected revert: `contracts/README.md`.
+
+Proof on Sepolia Etherscan, same wallet and pool, in this order:
+
+1. [PASS swap, allowed](https://sepolia.etherscan.io/tx/0x5bc6f27deddca800d081cffc3a2e9f8be9a3907eadafd0d07b1b4a5432aefd44)
+2. [FAIL swap, refused by the hook (tx status Fail)](https://sepolia.etherscan.io/tx/0x26f42c8f11641b1642f73c47cb03fb3a7be1ac7e479e83cde7414a9f118e520e)
+3. [PASS swap again, allowed](https://sepolia.etherscan.io/tx/0xe4a65941aeb7f7f35f3852733c3b3338f8da64218cc743c691ac54b03967b246)
+
+The hook contract: [`0x2875…0080`](https://sepolia.etherscan.io/address/0x2875138e705CEAfc4B1c94133c84575E01BA0080). The check that refuses the swap is [`VerdictGate.sol` L81](contracts/src/VerdictGate.sol#L81) inside `beforeSwap` ([L74-L83](contracts/src/VerdictGate.sol#L74-L83)).
 
 Where the Uniswap integration lives:
 
@@ -122,6 +130,60 @@ npx vite-node scripts/ens-sync.ts status
 
 or open `https://sepolia.app.ens.domains/agent.verdict.eth?tab=records`, or call the UniversalResolver as in `contracts/README.md`.
 
+## Verdict agent (Hedera testnet)
+
+An AI agent that only trades rules that earned a verdict, and leaves a public record of every decision. Page: `#/agent` on the site, read live from the Hedera mirror node.
+
+### Setup
+
+```
+HEDERA_ENV_FILE=<path to env file> ANTHROPIC_KEY_FILE=<path to key file> npx vite-node scripts/agent.ts --once [--demo | --demo-at <ISO time>] [--dry-run]
+```
+
+The env file is the same as for `register.ts`; the key file holds an Anthropic API key. Neither is ever printed. Instead of the env vars, the two paths can sit in a gitignored file `agent.paths` (same `KEY=value` lines). `--demo-at` also turns on `--demo`. `--dry-run` decides but sends nothing (no swap, no topic message). Without `--once` the agent runs every hour. `npx vite-node scripts/probe.ts` checks the DEX ids and prints a 1 HBAR quote without sending anything.
+
+### Architecture
+
+```
+public/registry.json ──> each rule: verdict again (backtest + 1,000 twins on Binance candles of its window;
+                         registered rules: forward test since registration)
+Binance live candles ──> the rule's signal at the last closed bar (entry / exit / none)
+decision log on HCS  ──> the rule's position and today's spend
+facts ──> Claude (claude-sonnet-5-5, JSON schema answer) ──> guard() in code ──> buy / sell / hold
+buy / sell ──> SaucerSwap V1 router on Hedera testnet (HBAR <-> SAUCE)
+every decision ──> one message on the agent's HCS topic ──> #/agent page and HashScan
+```
+
+`src/agent.ts` holds the decision logic, limits and log format (no SDK, shared with the page and the tests). `scripts/agent.ts` runs it: Claude call, swap, topic message.
+
+### How it decides
+
+For each rule Claude gets the facts as JSON: verdict, percentile among the twins, trade count, live signal, the rule's current position, account balance and HBAR already spent today. It answers `{action, size, reason}`: buy (size in HBAR), sell (the whole position) or hold, with a reason a reader can check against the facts. The prompt asks it to size a buy by the strength of the evidence.
+
+### Guardrails (in code, not in the prompt)
+
+- Only a PASS rule with an entry signal and no open position may buy.
+- At most 5 HBAR per trade and 15 HBAR per UTC day, counted from the public decision log; 20 HBAR always stay in the account. Larger sizes are cut, and the cut is logged.
+- A sell is allowed only when the rule holds a position, and sells all of it.
+- Anything else (an unknown action, a size that is not a number, a failed model call) becomes hold, with the reason logged as `guard`.
+- Swaps use a router quote with 5% slippage protection; if the router gives no quote, the swap is not sent.
+
+### Audit trail
+
+Each decision is one JSON message on the topic in `public/agent.json` (created on the first real run, with the agent's key as submit key so nobody else can post to it): rule hash, verdict, percentile, signal, action, size, token amount, the model's reason, any guardrail note, the swap transaction id, `demo: true` for the demo rule and `at` for a replayed signal. Anyone can read it on HashScan or the mirror node.
+
+### What is real and what is demo
+
+The registry rules today are three examples (FAIL or INDISTINGUISHABLE FROM LUCK) and one forward test that has just started, so the honest answer for all of them is hold. `--demo` adds one more rule so the video can show an executed swap: "ETH 4h above its 30-bar average" (buy when the 4h close is above its 30-bar average, sell when below), PASS on Jan to Jun 2024 at the 95.9th percentile with 43 trades. It was found by running 99 simple rules (moving-average crosses, breakouts, RSI and momentum, listed in `tests/zz-search.test.ts`) over the three saved candle files; it was the only PASS. Its verdict is computed the same way as every other rule. With `--demo` its signal is read on live candles; on 4 December 2026 ETH was below its average, so the live answer was hold too. `--demo-at <time>` reads the demo rule's signal at a past bar of its window instead (2024-02-26 00:00 UTC is an entry, 2024-04-14 00:00 UTC an exit; `tests/agent.test.ts` checks both). That message carries `at` with the bar's time, and the Agent page shows "replayed at ..., not live". The swap is real, on testnet, but buys SAUCE (a testnet token) with HBAR as a stand-in for the rule's asset. Every message from the demo rule says `demo: true`, and the Agent page tags it.
+
+### On testnet
+
+Decision topic `0.0.11726110`: https://hashscan.io/testnet/topic/0.0.11726110. Four runs so far: the registry rules held every time. Demo buy, 3 HBAR for SAUCE (signal replayed at 2024-02-26): https://hashscan.io/testnet/transaction/0.0.11702593-1796375854-436151016. Demo sell of the whole position (replayed at 2024-04-14): https://hashscan.io/testnet/transaction/0.0.11702593-1796375902-801540678. Message 9 is an earlier buy that reverted ("Safe token transfer failed!") because the swap output went to the account's long-zero address; the agent logged it as not executed, and swaps now pay out to the account's EVM alias.
+
+### DEX
+
+SaucerSwap V1 on Hedera testnet: router `0.0.19264`, WHBAR `0.0.15058`, SAUCE `0.0.1183558`. Source: https://docs.saucerswap.finance/developerx/contract-deployments (testnet). The agent quotes through the mirror node (`getAmountsOut`) before every swap.
+
 ## Architecture
 
 ```
@@ -134,6 +196,7 @@ browser (static site, Cloudflare Pages)
 
 Cloudflare Pages Function  /api/idea ──> Claude ──> same validator ──> rule JSON
 Hedera testnet             topic 0.0.11720065: rule hash + test window, timestamped
+                           Verdict agent: SaucerSwap swaps + a decision topic (public/agent.json)
 Sepolia                    VerdictGate (Uniswap v4 hook): only PASS rules may swap
                            verdict.eth + subnames: rules (r-<hash>) and the agent (agent.)
 ```
@@ -178,7 +241,8 @@ The browser does all the testing. The servers only hold what has to be trusted b
 - `src/ens.ts`: namehash, DNS encoding, minimal ABI and live ENS reads over JSON-RPC.
 - `scripts/ens-sync.ts`, `scripts/ens-write.ts`, `scripts/evm.ts`: ENS names, records and agent delegation on Sepolia.
 - `functions/api/idea.ts`: the AI helper, a Cloudflare Pages Function. It sends the idea to Claude with a fixed JSON schema, then runs the answer through the same validator as a hand-written rule, so the model can never produce a rule the app would not accept. `src/idea.ts` holds the prompt, schema and checks.
-- `scripts/register.ts`: Hedera registration (the SDK is used here only).
+- `scripts/register.ts`: Hedera registration.
+- `src/agent.ts`, `src/view-agent.ts`, `scripts/agent.ts`: the Verdict agent (decision logic and limits, the Agent page, the runner). The SDK is used only in scripts.
 - `src/format.ts`: HTML escaping and number formatting.
 - `src/examples.ts`: example rules.
 - `src/style.css`: styles.
