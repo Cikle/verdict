@@ -20,12 +20,16 @@ import {
   agentRegistrationKey,
   bytesArg,
   calldata,
+  decodeBytesAt,
+  decodeString,
   dnsEncode,
   interopAddress,
   labelhash,
   namehash,
+  resolveCall,
   resolveTexts,
   ruleName,
+  UNIVERSAL_RESOLVER,
   stringArg,
   wordArg,
   type AbiArg,
@@ -34,7 +38,7 @@ import { describe } from "../src/describe";
 import { checkOnChain } from "../src/hedera";
 import { GATE } from "../src/onchain";
 import type { RegistryEntry, RegistryResult } from "../src/registry";
-import { addressOf, call, rpc, SEPOLIA_CHAIN_ID, Sender } from "./evm";
+import { addressOf, call, rawKey, rpc, SEPOLIA_CHAIN_ID, Sender } from "./evm";
 
 export const SITE = "https://verdict-84k.pages.dev";
 export const ETH_REGISTRY = "0xd4ebcbbdf463c9c45784603db0ddd499bc44a8b4";
@@ -233,7 +237,19 @@ export async function ensureAgent(owner: Sender, cfg: EnsConfig, agent: string |
       const r = await owner.send(ERC8004_IDENTITY, calldata("register(string)", [stringArg(registrationUri())]), "ERC-8004 register");
       agentId = mintedId(r.logs);
       writeConfig((cfg = { ...cfg, agentId }));
-      await owner.send(ERC8004_IDENTITY, calldata("setAgentURI(uint256,string)", [uintArg(BigInt(agentId)), stringArg(registrationUri(agentId))]), `ERC-8004 agent ${agentId} URI`);
+    }
+  }
+  // The registration file names its own agentId, so it is set after the mint (and retried on a later run if that failed).
+  if (agentId && !dry) {
+    const uri = registrationUri(agentId);
+    let cur = "";
+    try {
+      cur = decodeString((await call(ERC8004_IDENTITY, calldata("tokenURI(uint256)", [uintArg(BigInt(agentId))]))).replace(/^0x/, ""));
+    } catch {
+      /* not visible on this RPC node yet */
+    }
+    if (cur !== uri) {
+      await owner.send(ERC8004_IDENTITY, calldata("setAgentURI(uint256,string)", [uintArg(BigInt(agentId)), stringArg(uri)]), `ERC-8004 agent ${agentId} URI`);
     }
   }
   const want: Record<string, string> = {
@@ -245,9 +261,11 @@ export async function ensureAgent(owner: Sender, cfg: EnsConfig, agent: string |
   };
   // ENSIP-31: USDC on Sepolia first, then native Sepolia ETH. ERC-7930 addresses concatenated.
   const pay = interopAddress(SEPOLIA_CHAIN_ID, SEPOLIA_USDC) + interopAddress(SEPOLIA_CHAIN_ID).slice(2);
-  const extra = [setDataCall(AGENT_NAME, "payment-preference", pay)];
+  const extra: string[] = [];
+  if ((await liveBytes(AGENT_NAME, dataCall(AGENT_NAME, "payment-preference"))) !== pay.slice(2)) extra.push(setDataCall(AGENT_NAME, "payment-preference", pay));
   if (agent) {
-    extra.push(setAddrCall(AGENT_NAME, agent));
+    const addrCall = calldata("addr(bytes32,uint256)", [wordArg(namehash(AGENT_NAME)), uintArg(60)]);
+    if ((await liveBytes(AGENT_NAME, addrCall)) !== agent.slice(2).toLowerCase()) extra.push(setAddrCall(AGENT_NAME, agent));
     if (agent.toLowerCase() !== cfg.agent?.toLowerCase()) {
       // grantSetterRoles takes an example setter call; the role is scoped to its key (the value and name are ignored).
       const grants = [...AGENT_TEXT_KEYS.map((k) => setTextCall(AGENT_NAME, k, "")), ...consentKeys(agent).map((k) => setDataCall(AGENT_NAME, k, "0x"))];
@@ -265,7 +283,7 @@ export async function ensureAgent(owner: Sender, cfg: EnsConfig, agent: string |
 function agentSender(agentKey: string): { s: Sender; cfg: EnsConfig } {
   const cfg = readConfig();
   if (!cfg) throw new Error(`${CONFIG_FILE} is missing; run scripts/ens-sync.ts first`);
-  const s = new Sender(agentKey);
+  const s = new Sender(rawKey(agentKey));
   if (s.address.toLowerCase() !== cfg.agent?.toLowerCase()) throw new Error(`this key (${s.address}) is not the delegated agent ${cfg.agent}`);
   return { s, cfg };
 }
@@ -295,7 +313,7 @@ export function consentDigest(node: string, account: string, expiresAt: number, 
 }
 /** abi.encode(uint256 expiresAt, bytes signature) with a 65-byte r|s|v signature by the account itself. */
 export function consentValue(agentKey: string, node: string, expiresAt: number): string {
-  const sig = secp256k1.sign(consentDigest(node, addressOf(agentKey), expiresAt), agentKey.replace(/^0x/, ""));
+  const sig = secp256k1.sign(consentDigest(node, addressOf(rawKey(agentKey)), expiresAt), rawKey(agentKey));
   const rsv = sig.r.toString(16).padStart(64, "0") + sig.s.toString(16).padStart(64, "0") + (27 + sig.recovery).toString(16);
   return "0x" + abiEncode([uintArg(expiresAt), bytesArg(hexToBytes(rsv))]);
 }
@@ -307,6 +325,22 @@ export async function publishAgentConsent(agentKey: string): Promise<string> {
   const [listKey, proofKey] = consentKeys(s.address);
   const calls = [setDataCall(AGENT_NAME, listKey!, "0x" + addressArg(s.address).word), setDataCall(AGENT_NAME, proofKey!, consentValue(agentKey, namehash(AGENT_NAME), expiresAt))];
   return (await s.send(cfg.agentResolver, multicall(calls), "agent consent (ENSIP-28)")).hash;
+}
+
+/** Is the agent's ENSIP-28 consent record set on agent.verdict.eth? */
+export async function consentPublished(cfg: EnsConfig, account: string): Promise<boolean> {
+  // PermissionedResolver answers only through resolve(name, call) (ENSIP-10), so read via the UniversalResolver.
+  return (await liveBytes(AGENT_NAME, dataCall(AGENT_NAME, consentKeys(account)[1]!))).length > 0;
+}
+
+const dataCall = (name: string, key: string) => calldata("data(bytes32,string)", [wordArg(namehash(name)), stringArg(key)]);
+/** A bytes-returning record (data, addr) resolved live; "" when unset or unresolvable. Hex without 0x. */
+async function liveBytes(name: string, inner: string): Promise<string> {
+  try {
+    return decodeBytesAt(decodeBytesAt((await call(UNIVERSAL_RESOLVER, resolveCall(name, inner))).replace(/^0x/, "")));
+  } catch {
+    return "";
+  }
 }
 
 /** Can `from` write text `key` of `name` on `resolver`? Simulated with eth_call, nothing is sent. */

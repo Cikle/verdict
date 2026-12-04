@@ -21,6 +21,9 @@ export function readEnv(path: string): Record<string, string> {
   return out;
 }
 
+/** Raw 32-byte hex key from a Hedera ECDSA key string (raw hex or DER: the key is the last 32 bytes). */
+export const rawKey = (k: string) => strip(k).slice(-64);
+
 export function addressOf(privateKey: string): string {
   const pub = secp256k1.getPublicKey(strip(privateKey), false).slice(1);
   return "0x" + bytesToHex(keccak_256(pub)).slice(24);
@@ -97,10 +100,12 @@ export class Sender {
     }
   }
 
-  async send(to: string, data: string, label: string): Promise<{ hash: string; logs: { address: string; topics: string[]; data: string }[] }> {
+  async send(to: string, data: string, label: string, value = 0n): Promise<{ hash: string; logs: { address: string; topics: string[]; data: string }[] }> {
     const key = this.key;
     if (typeof key !== "string") throw new Error(`${label}: no key, simulate only`);
-    const est = BigInt(await rpc("eth_estimateGas", [{ from: this.address, to, data }]));
+    const estimate = () => rpc("eth_estimateGas", [{ from: this.address, to, data, value: "0x" + value.toString(16) }]);
+    // The public RPC is load-balanced: a node may not have the previous tx yet, so one failed estimate is retried after 6 s.
+    const est = BigInt(await estimate().catch(() => new Promise<string>((r) => setTimeout(() => r(estimate()), 6000))));
     const [nonce, base, tip] = await Promise.all([
       rpc("eth_getTransactionCount", [this.address, "pending"]),
       rpc<{ baseFeePerGas: string }>("eth_getBlockByNumber", ["latest", false]),
@@ -108,7 +113,7 @@ export class Sender {
     ]);
     const maxPriorityFeePerGas = BigInt(tip);
     const raw = signTx(
-      { nonce: Number(nonce), maxPriorityFeePerGas, maxFeePerGas: BigInt(base.baseFeePerGas) * 2n + maxPriorityFeePerGas, gas: (est * 12n) / 10n, to, data },
+      { nonce: Number(nonce), maxPriorityFeePerGas, maxFeePerGas: BigInt(base.baseFeePerGas) * 2n + maxPriorityFeePerGas, gas: (est * 12n) / 10n, to, data, value },
       key,
     );
     const hash = await rpc("eth_sendRawTransaction", [raw]);

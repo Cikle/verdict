@@ -4,7 +4,9 @@
 import { keccak_256 } from "@noble/hashes/sha3";
 import { bytesToHex, hexToBytes, utf8ToBytes } from "@noble/hashes/utils";
 
-export const SEPOLIA_RPC = "https://ethereum-sepolia-rpc.publicnode.com";
+export let SEPOLIA_RPC = "https://ethereum-sepolia-rpc.publicnode.com";
+/** Scripts point at a local anvil fork with this (scripts/ens-sync.ts --rpc=<url>); the browser keeps the public RPC. */
+export const setSepoliaRpc = (url: string) => (SEPOLIA_RPC = url);
 /** ENS UniversalResolver on Sepolia (docs.ens.domains/learn/deployments). */
 export const UNIVERSAL_RESOLVER = "0xeEeEEEeE14D718C2B47D9923Deab1335E144EeEe";
 export const ENS_PARENT = "verdict.eth";
