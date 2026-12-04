@@ -1,5 +1,6 @@
 import { BAR_MS, fetchCandles } from "./data";
 import { RULE_KEYS, ruleName } from "./ens";
+import { famousOnce } from "./famous";
 import { fillEns } from "./onchain";
 import { describe } from "./describe";
 import { explain } from "./explain";
@@ -130,7 +131,8 @@ export async function renderVerdict(app: HTMLElement, hash: string) {
   let head: string;
   let entry: RegistryEntry | undefined;
   try {
-    const e = (entry = (await registryOnce()).find((x) => x.hash === hash));
+    const known = [...(await registryOnce()), ...(await famousOnce().catch(() => []))];
+    const e = (entry = known.find((x) => x.hash === hash));
     head = e
       ? entryHtml(e)
       : `<h1>Verdict</h1><p>No rule with this hash is in the registry.</p><h2>Rule hash</h2><p>${hashChip(hash)}</p><p class="hashfull">${hash}</p>`;
