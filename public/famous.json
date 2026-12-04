@@ -1,0 +1,245 @@
+[
+  {
+    "name": "Golden cross (EMA 50/200)",
+    "hash": "03dc8b622a9185fddc6192b93665ef400717f202fd809ced7d00631b441480cc",
+    "registered_at": null,
+    "example": true,
+    "rule": {
+      "v": 1,
+      "asset": "BTCUSDT",
+      "timeframe": "1d",
+      "window": {
+        "start": "2020-01-01T00:00:00Z",
+        "end": "2025-07-01T00:00:00Z"
+      },
+      "fee_bps": 10,
+      "entry": [
+        {
+          "type": "ema_cross",
+          "fast": 50,
+          "slow": 200,
+          "dir": "up"
+        }
+      ],
+      "exit": [
+        {
+          "type": "ema_cross",
+          "fast": 50,
+          "slow": 200,
+          "dir": "down"
+        }
+      ]
+    },
+    "result": {
+      "verdict": "NOT ENOUGH TRADES",
+      "percentile": 0.626,
+      "total_return": 2.676920707503564,
+      "buy_hold": 13.861550285872479,
+      "max_drawdown": 0.4943375202925051,
+      "trades": 3,
+      "twins": 1000
+    }
+  },
+  {
+    "name": "Buy RSI under 30, sell over 55",
+    "hash": "5bca9ef20a72e89113783055534e0547b38cc217dcb2fd501ba0ec77aa522da0",
+    "registered_at": null,
+    "example": true,
+    "rule": {
+      "v": 1,
+      "asset": "ETHUSDT",
+      "timeframe": "4h",
+      "window": {
+        "start": "2020-01-01T00:00:00Z",
+        "end": "2025-07-01T00:00:00Z"
+      },
+      "fee_bps": 10,
+      "entry": [
+        {
+          "type": "rsi",
+          "n": 14,
+          "op": "<",
+          "value": 30
+        }
+      ],
+      "exit": [
+        {
+          "type": "rsi",
+          "n": 14,
+          "op": ">",
+          "value": 55
+        }
+      ]
+    },
+    "result": {
+      "verdict": "FAIL",
+      "percentile": 0.105,
+      "total_return": -0.40813440095533116,
+      "buy_hold": 18.204893356875395,
+      "max_drawdown": 0.6024905964486482,
+      "trades": 79,
+      "twins": 1000
+    }
+  },
+  {
+    "name": "Buy the dip",
+    "hash": "39b62fa3b674c67f9ae5446296b2d9a29fbc20d35834fa8f24609d827a6f5135",
+    "registered_at": null,
+    "example": true,
+    "rule": {
+      "v": 1,
+      "asset": "BTCUSDT",
+      "timeframe": "1d",
+      "window": {
+        "start": "2020-01-01T00:00:00Z",
+        "end": "2025-07-01T00:00:00Z"
+      },
+      "fee_bps": 10,
+      "entry": [
+        {
+          "type": "pct_change",
+          "n": 7,
+          "op": "<",
+          "value": -10
+        }
+      ],
+      "exit": [
+        {
+          "type": "hold_bars",
+          "n": 14
+        }
+      ]
+    },
+    "result": {
+      "verdict": "INDISTINGUISHABLE FROM LUCK",
+      "percentile": 0.784,
+      "total_return": 2.0619741924128285,
+      "buy_hold": 13.861550285872479,
+      "max_drawdown": 0.4743689141775844,
+      "trades": 38,
+      "twins": 1000
+    }
+  },
+  {
+    "name": "Turtle breakout",
+    "hash": "be23528feda3e1ac9668ac2b56383e9c93c7120c0a72d7c4c95b4c310421957f",
+    "registered_at": null,
+    "example": true,
+    "rule": {
+      "v": 1,
+      "asset": "BTCUSDT",
+      "timeframe": "1d",
+      "window": {
+        "start": "2020-01-01T00:00:00Z",
+        "end": "2025-07-01T00:00:00Z"
+      },
+      "fee_bps": 10,
+      "entry": [
+        {
+          "type": "breakout",
+          "n": 55,
+          "dir": "high"
+        }
+      ],
+      "exit": [
+        {
+          "type": "breakout",
+          "n": 20,
+          "dir": "low"
+        }
+      ]
+    },
+    "result": {
+      "verdict": "INDISTINGUISHABLE FROM LUCK",
+      "percentile": 0.658,
+      "total_return": 4.305664525842763,
+      "buy_hold": 13.861550285872479,
+      "max_drawdown": 0.47068851394936495,
+      "trades": 13,
+      "twins": 1000
+    }
+  },
+  {
+    "name": "MACD cross",
+    "hash": "67a8462bb2e1f07182b3d1b5bd0fd281312327461fa1aa29a100e1126971cfa9",
+    "registered_at": null,
+    "example": true,
+    "rule": {
+      "v": 1,
+      "asset": "ETHUSDT",
+      "timeframe": "1d",
+      "window": {
+        "start": "2020-01-01T00:00:00Z",
+        "end": "2025-07-01T00:00:00Z"
+      },
+      "fee_bps": 10,
+      "entry": [
+        {
+          "type": "macd",
+          "fast": 12,
+          "slow": 26,
+          "signal": 9,
+          "op": "above"
+        }
+      ],
+      "exit": [
+        {
+          "type": "macd",
+          "fast": 12,
+          "slow": 26,
+          "signal": 9,
+          "op": "below"
+        }
+      ]
+    },
+    "result": {
+      "verdict": "INDISTINGUISHABLE FROM LUCK",
+      "percentile": 0.745,
+      "total_return": 4.659472184057582,
+      "buy_hold": 18.204893356875395,
+      "max_drawdown": 0.5888660563874272,
+      "trades": 77,
+      "twins": 1000
+    }
+  },
+  {
+    "name": "Bollinger lower band bounce",
+    "hash": "eb20fd9108bad8d9b5dce88179c35c4c1ef3d17c8f98fc99f0fa137042485e3d",
+    "registered_at": null,
+    "example": true,
+    "rule": {
+      "v": 1,
+      "asset": "SOLUSDT",
+      "timeframe": "4h",
+      "window": {
+        "start": "2020-09-01T00:00:00Z",
+        "end": "2025-07-01T00:00:00Z"
+      },
+      "fee_bps": 10,
+      "entry": [
+        {
+          "type": "bollinger",
+          "n": 20,
+          "k": 2,
+          "side": "below_lower"
+        }
+      ],
+      "exit": [
+        {
+          "type": "price_vs_sma",
+          "n": 20,
+          "side": "above"
+        }
+      ]
+    },
+    "result": {
+      "verdict": "FAIL",
+      "percentile": 0.166,
+      "total_return": -0.3797514237922943,
+      "buy_hold": 31.573091860071123,
+      "max_drawdown": 0.9099713075414271,
+      "trades": 192,
+      "twins": 1000
+    }
+  }
+]
