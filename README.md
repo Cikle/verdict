@@ -67,6 +67,8 @@ Add `--dry-run` to see the hash and message without sending anything. The first 
 
 `contracts/` holds VerdictGate, a Uniswap v4 hook deployed on Sepolia at `0x2875138e705CEAfc4B1c94133c84575E01BA0080`. In a pool that uses it, a wallet can swap only if the Verdict attester marked it PASS for a rule hash; every other swap reverts with `NotPassed`. The demo script `contracts/script/Demo.s.sol` makes a gated pool with two test tokens and swaps from a PASS wallet; a wallet marked FAIL is refused (shown with `cast call`). The Registry page links the gate and the demo swap. Commands and the expected revert: `contracts/README.md`.
 
+The same rule is on ENS: `verdict.eth` on Sepolia has text records `verdict.rule` (the hash), `verdict.result`, `verdict.hedera`, `verdict.gate` and `url`, so anyone can look the verdict up by name (`contracts/script/Ens.s.sol`).
+
 ## Layout
 
 - `src/main.ts`: hash router for the three pages.
@@ -101,5 +103,5 @@ The rule format and validator, the hash, the backtester, the twin test and verdi
 
 ## Roadmap
 
-- ENS names for registered rules (#7).
+- An ENS subname for every registered rule (today one name, `verdict.eth`, for the forward-test rule).
 - Uniswap v4 gate on mainnet; today it runs on Sepolia (#8).

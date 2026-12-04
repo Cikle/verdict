@@ -59,6 +59,7 @@ describe("on-chain gate section", () => {
     expect(entries.some((e) => e.hash === GATE.ruleHash && e.hedera)).toBe(true);
     expect(gateHtml({ ...GATE, swapTx: "" })).not.toContain("/tx/");
     expect(gateHtml({ ...GATE, swapTx: "0xabc" })).toContain("https://sepolia.etherscan.io/tx/0xabc");
+    expect(gateHtml(GATE)).toContain("https://sepolia.app.ens.domains/verdict.eth?tab=records");
   });
 });
 
