@@ -127,6 +127,10 @@ select:focus-visible, textarea:focus-visible, input:focus-visible { outline-offs
 #out:focus { outline: none; } /* focused only so screen readers land on the result */
 .loading { font: 13px var(--mono); color: var(--muted); padding: 20px 0; }
 .result { display: grid; gap: 32px; }
+#out:has(> .loading, > .result) { min-height: 100vh; } /* tall enough from the first frame, so one scroll lands the result at the top */
+.slot, .slot > .ghost { display: grid; gap: inherit; align-content: start; }
+.slot > .ghost, .slot > .tally { grid-area: 1 / 1; align-self: start; }
+.slot > .ghost { visibility: hidden; }
 .stamp {
   padding: 36px 32px 30px;
   border: 1px solid var(--line-2);

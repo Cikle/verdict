@@ -115,9 +115,7 @@ async function run() {
     const hash = await ruleHash(rule);
     out.innerHTML = `<div class="result"></div>`;
     const res = out.firstElementChild as HTMLElement;
-    const building = animateVerdict(res, rule, candles, hash, (r) => luckHtml(r.percentile, recordTested(hash), r.verdict));
-    show(out); // again: the stamp and chart now exist, so the page is tall enough to bring them to the top
-    const r = await building;
+    const r = await animateVerdict(res, rule, candles, hash, (r) => luckHtml(r.percentile, recordTested(hash), r.verdict));
     res.insertAdjacentHTML(
       "beforeend",
       `<div class="facts">` +
